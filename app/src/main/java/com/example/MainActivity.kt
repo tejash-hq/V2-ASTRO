@@ -187,7 +187,7 @@ private fun Mode1BirthChartLazyList(
     // Smoothly auto-scroll directly to the exact virtualized Dasha row index
     LaunchedEffect(dashaState.scrollToDashaIdEvent) {
         val targetId = dashaState.scrollToDashaIdEvent ?: return@LaunchedEffect
-        val rowIndex = dashaState.flatVisibleRows.indexOfFirst { it.id == targetId }
+        val rowIndex = dashaState.flatVisibleRows.items.indexOfFirst { it.id == targetId }
         if (rowIndex >= 0) {
             lazyListState.animateScrollToItem(
                 index = MODE1_DASHA_ROWS_START_INDEX + rowIndex,
@@ -248,7 +248,7 @@ private fun Mode1BirthChartLazyList(
 
         // Virtualized flat Dasha hierarchy (Mahadasha -> Bhukti -> Antaram -> Sookshma -> Prana)
         items(
-            items = dashaState.flatVisibleRows,
+            items = dashaState.flatVisibleRows.items,
             key = { it.id },
             contentType = { "dasha_row" }
         ) { row ->
@@ -316,7 +316,7 @@ private fun Mode2TimeMachineLazyList(
             }
 
             itemsIndexed(
-                items = tmState.formattedMatches,
+                items = tmState.formattedMatches.items,
                 key = { _, item -> item.key },
                 contentType = { _, _ -> "tm_match_row" }
             ) { idx, item ->

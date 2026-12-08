@@ -2,11 +2,15 @@ package com.example.astro
 
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -38,10 +42,14 @@ data class TimeMachineSearchResult(
 )
 
 /**
- * Fast non-blocking 4-Stage Hierarchical Reverse Time-Machine Search Engine.
- * Step 1 (2d): Slow planets (Saturn, Rahu/Ketu, Jupiter) with ±2 day boundary padding.
- * Step 2 (6h): Inner planets (Mars, Sun, Venus, Mercury).
- * Step 3 (2h + 5m binary search): Moon filter & boundary refinement.
+ * Multi-Core Parallel 4-Stage Hierarchical Reverse Time-Machine Search Engine.
+ * Partitions coarse/medium planetary scans across available CPU cores (2..8) on Dispatchers.Default,
+ * merges boundary windows seamlessly across chunk edges, uses zero-allocation primitive constraint
+ * arrays + precomputed jdTt/ayanamsa/nutation per timestamp, and reports 50ms-throttled atomic progress.
+ *
+ * Step 1 (2d): Slow planets (Saturn, Rahu/Ketu, Jupiter) with ±2 day boundary padding (Multi-Core).
+ * Step 2 (6h): Inner planets (Mars, Sun, Venus, Mercury) (Multi-Core).
+ * Step 3 (2h + 5m binary search): Moon filter & exact boundary refinement.
  * Step 4 (4m): Daily Lagna rising window at reference coordinates.
  */
 object ReverseTimeMachineEngine {
@@ -53,9 +61,10 @@ object ReverseTimeMachineEngine {
     private const val SIX_HOURS_MS = 6L * 3_600_000L
     private const val TWO_DAYS_MS = 2L * 86_400_000L
     private const val MAX_RESULTS_RETURNED = 200
+    private const val PROGRESS_THROTTLE_NS = 50_000_000L // 50ms
 
-    private val SLOW_GRAHAS = listOf(Graha.SATURN, Graha.RAHU, Graha.KETU, Graha.JUPITER)
-    private val MEDIUM_GRAHAS = listOf(Graha.MARS, Graha.SUN, Graha.VENUS, Graha.MERCURY)
+    private val SLOW_GRAHAS = arrayOf(Graha.SATURN, Graha.RAHU, Graha.KETU, Graha.JUPITER)
+    private val MEDIUM_GRAHAS = arrayOf(Graha.MARS, Graha.SUN, Graha.VENUS, Graha.MERCURY)
 
     fun checkElongationImpossibility(placements: Map<Graha, Int>): ElongationWarning {
         val sunRasi = placements[Graha.SUN]
@@ -97,6 +106,115 @@ object ReverseTimeMachineEngine {
         val score: Int
     )
 
+    private class ConstraintSet(
+        val grahas: Array<Graha>,
+        val targetRasis: IntArray,
+        val needsNutation: Boolean
+    ) {
+        val size: Int get() = grahas.size
+        val isEmpty: Boolean get() = grahas.isEmpty()
+        val isNotEmpty: Boolean get() = grahas.isNotEmpty()
+    }
+
+    private fun buildConstraintSet(pairs: List<Pair<Graha, Int>>): ConstraintSet {
+        val grahas = Array(pairs.size) { pairs[it].first }
+        val rasis = IntArray(pairs.size) { pairs[it].second }
+        var needsNut = false
+        for (i in grahas.indices) {
+            val g = grahas[i]
+            if (g != Graha.RAHU && g != Graha.KETU && g != Graha.LAGNA) {
+                needsNut = true
+                break
+            }
+        }
+        return ConstraintSet(grahas, rasis, needsNut)
+    }
+
+    /**
+     * Zero-allocation multi-graha matcher: computes jdTt, ayanamsa, and nutation deltaPsi ONCE per timestamp.
+     */
+    private fun matchesAllConstraints(
+        epochMs: Long,
+        constraints: ConstraintSet,
+        refLat: Double,
+        refLon: Double,
+        ayanamsaType: AyanamsaType,
+        nodeType: NodeType
+    ): Boolean {
+        val jdUt = EphemerisEngine.epochMillisToJulianDayUt(epochMs)
+        val jdTt = EphemerisEngine.julianDayTtFromUt(jdUt)
+        val ayanamsa = EphemerisEngine.ayanamsaDegrees(jdTt, ayanamsaType)
+        val deltaPsi = if (constraints.needsNutation) EphemerisEngine.computeNutationDeltaPsiDeg(jdTt) else 0.0
+        val grahas = constraints.grahas
+        val targets = constraints.targetRasis
+        for (i in grahas.indices) {
+            val rasi = EphemerisEngine.grahaSiderealRasiPrecomputed(
+                graha = grahas[i],
+                jdUt = jdUt,
+                jdTt = jdTt,
+                ayanamsaDeg = ayanamsa,
+                deltaPsiDeg = deltaPsi,
+                latDeg = refLat,
+                lonDeg = refLon,
+                nodeType = nodeType
+            )
+            if (rasi != targets[i]) return false
+        }
+        return true
+    }
+
+    /**
+     * Zero-allocation match counter for partial fallback search.
+     */
+    private fun countMatchedConstraints(
+        epochMs: Long,
+        constraints: ConstraintSet,
+        refLat: Double,
+        refLon: Double,
+        ayanamsaType: AyanamsaType,
+        nodeType: NodeType
+    ): Int {
+        val jdUt = EphemerisEngine.epochMillisToJulianDayUt(epochMs)
+        val jdTt = EphemerisEngine.julianDayTtFromUt(jdUt)
+        val ayanamsa = EphemerisEngine.ayanamsaDegrees(jdTt, ayanamsaType)
+        val deltaPsi = if (constraints.needsNutation) EphemerisEngine.computeNutationDeltaPsiDeg(jdTt) else 0.0
+        val grahas = constraints.grahas
+        val targets = constraints.targetRasis
+        var matched = 0
+        for (i in grahas.indices) {
+            val rasi = EphemerisEngine.grahaSiderealRasiPrecomputed(
+                graha = grahas[i],
+                jdUt = jdUt,
+                jdTt = jdTt,
+                ayanamsaDeg = ayanamsa,
+                deltaPsiDeg = deltaPsi,
+                latDeg = refLat,
+                lonDeg = refLon,
+                nodeType = nodeType
+            )
+            if (rasi == targets[i]) matched++
+        }
+        return matched
+    }
+
+    /** Lock-free 50ms-throttled progress emitter safe across concurrent multi-core workers. */
+    private class AtomicProgressEmitter(private val onProgress: (Float) -> Unit) {
+        private val lastEmitNano = AtomicLong(0L)
+
+        fun tryEmit(progress: Float) {
+            val now = System.nanoTime()
+            val prev = lastEmitNano.get()
+            if (now - prev >= PROGRESS_THROTTLE_NS && lastEmitNano.compareAndSet(prev, now)) {
+                onProgress(progress.coerceIn(0f, 1f))
+            }
+        }
+
+        fun emitImmediate(progress: Float) {
+            lastEmitNano.set(System.nanoTime())
+            onProgress(progress.coerceIn(0f, 1f))
+        }
+    }
+
     suspend fun search(
         placements: Map<Graha, Int>,
         startYear: Int,
@@ -125,6 +243,7 @@ object ReverseTimeMachineEngine {
         val nonLagnaConstraints = slowConstraints + mediumConstraints +
             (if (moonConstraint != null) listOf(Graha.MOON to moonConstraint) else emptyList())
         val totalConstraints = placements.size
+        val emitter = AtomicProgressEmitter(onProgress)
 
         // Check exact search first (unless elongation is strictly impossible and override is requested)
         val warning = checkElongationImpossibility(placements)
@@ -141,14 +260,14 @@ object ReverseTimeMachineEngine {
                 ayanamsaType = ayanamsaType,
                 nodeType = nodeType,
                 totalConstraints = totalConstraints,
-                onProgress = onProgress
+                emitter = emitter
             )
         } else {
             emptyList()
         }
 
         if (exactResults.isNotEmpty()) {
-            onProgress(1f)
+            emitter.emitImmediate(1f)
             return@withContext TimeMachineSearchResult(
                 matches = exactResults.take(MAX_RESULTS_RETURNED),
                 isPartialFallback = false,
@@ -157,11 +276,11 @@ object ReverseTimeMachineEngine {
         }
 
         if (!allowPartialFallback) {
-            onProgress(1f)
+            emitter.emitImmediate(1f)
             return@withContext TimeMachineSearchResult(emptyList(), false, 0)
         }
 
-        // Auto-fallback or override: Partial-match scan finding highest matching windows
+        // Auto-fallback or override: Multi-core parallel partial-match scan finding highest matching windows
         val partials = runPartialPipeline(
             rangeStart = rangeStart,
             rangeEnd = rangeEnd,
@@ -172,9 +291,9 @@ object ReverseTimeMachineEngine {
             ayanamsaType = ayanamsaType,
             nodeType = nodeType,
             totalConstraints = totalConstraints,
-            onProgress = onProgress
+            emitter = emitter
         )
-        onProgress(1f)
+        emitter.emitImmediate(1f)
         TimeMachineSearchResult(
             matches = partials.take(MAX_RESULTS_RETURNED),
             isPartialFallback = true,
@@ -194,96 +313,189 @@ object ReverseTimeMachineEngine {
         ayanamsaType: AyanamsaType,
         nodeType: NodeType,
         totalConstraints: Int,
-        onProgress: (Float) -> Unit
+        emitter: AtomicProgressEmitter
     ): List<TimeMachineMatch> {
-        // ---- STEP 1 (2-day step): Slow planets with ±2 day boundary padding ----
-        val slowWindows = if (slowConstraints.isEmpty()) {
-            onProgress(0.25f)
+        val coreChunks = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
+        val slowSet = buildConstraintSet(slowConstraints)
+
+        // ---- STEP 1 (2-day step, Multi-Core Parallel): Slow planets with ±2 day boundary padding ----
+        val slowWindows = if (slowSet.isEmpty) {
+            emitter.tryEmit(0.25f)
             listOf(RawWindow(rangeStart, rangeEnd, 0))
         } else {
-            val found = ArrayList<RawWindow>()
-            val totalSteps = ((rangeEnd - rangeStart) / TWO_DAYS_MS).coerceAtLeast(1L)
-            var t = rangeStart
-            var step = 0L
-            var inWindow = false
-            var winStart = rangeStart
+            val totalSteps = (((rangeEnd - rangeStart) / TWO_DAYS_MS) + 1L).coerceAtLeast(1L)
+            val chunkCount = if (totalSteps >= coreChunks * 4L) coreChunks else 1
+            val stepsPerChunk = (totalSteps + chunkCount - 1L) / chunkCount
+            val completedSteps = AtomicLong(0L)
 
-            while (t <= rangeEnd) {
-                if (step % 64L == 0L) {
-                    currentCoroutineContext().ensureActive()
-                    onProgress(0.02f + 0.30f * (step.toFloat() / totalSteps.toFloat()).coerceIn(0f, 1f))
-                }
-                val jdUt = EphemerisEngine.epochMillisToJulianDayUt(t)
-                val matchAll = slowConstraints.all { (g, targetRasi) ->
-                    EphemerisEngine.grahaSiderealRasi(g, jdUt, refLat, refLon, ayanamsaType, nodeType) == targetRasi
-                }
-                if (matchAll) {
-                    if (!inWindow) {
-                        inWindow = true
-                        winStart = (t - TWO_DAYS_MS).coerceAtLeast(rangeStart)
+            val chunkWindows = coroutineScope {
+                (0 until chunkCount).map { chunkIdx ->
+                    async(Dispatchers.Default) {
+                        val startStep = chunkIdx * stepsPerChunk
+                        val endStep = minOf(totalSteps - 1L, (chunkIdx + 1L) * stepsPerChunk - 1L)
+                        if (startStep > endStep) return@async emptyList<RawWindow>()
+
+                        val localFound = ArrayList<RawWindow>()
+                        var t = rangeStart + startStep * TWO_DAYS_MS
+                        val chunkEndMs = minOf(rangeEnd, rangeStart + endStep * TWO_DAYS_MS)
+                        var inWindow = false
+                        var winStart = t
+                        var localSteps = 0L
+
+                        while (t <= chunkEndMs) {
+                            if ((localSteps and 63L) == 0L) {
+                                currentCoroutineContext().ensureActive()
+                                if (localSteps > 0L) {
+                                    val done = completedSteps.addAndGet(64L)
+                                    emitter.tryEmit(0.02f + 0.30f * (done.toFloat() / totalSteps.toFloat()).coerceIn(0f, 1f))
+                                }
+                            }
+                            val matchAll = matchesAllConstraints(t, slowSet, refLat, refLon, ayanamsaType, nodeType)
+                            if (matchAll) {
+                                if (!inWindow) {
+                                    inWindow = true
+                                    winStart = (t - TWO_DAYS_MS).coerceAtLeast(rangeStart)
+                                }
+                            } else if (inWindow) {
+                                inWindow = false
+                                val winEnd = (t + TWO_DAYS_MS).coerceAtMost(rangeEnd)
+                                localFound += RawWindow(winStart, winEnd, slowSet.size)
+                            }
+                            t += TWO_DAYS_MS
+                            localSteps++
+                        }
+                        if (inWindow) {
+                            val paddedEnd = (chunkEndMs + TWO_DAYS_MS).coerceAtMost(rangeEnd)
+                            localFound += RawWindow(winStart, paddedEnd, slowSet.size)
+                        }
+                        val rem = localSteps and 63L
+                        if (rem > 0L) {
+                            val done = completedSteps.addAndGet(rem)
+                            emitter.tryEmit(0.02f + 0.30f * (done.toFloat() / totalSteps.toFloat()).coerceIn(0f, 1f))
+                        }
+                        localFound
                     }
-                } else if (inWindow) {
-                    inWindow = false
-                    val winEnd = (t + TWO_DAYS_MS).coerceAtMost(rangeEnd)
-                    found += RawWindow(winStart, winEnd, slowConstraints.size)
-                }
-                t += TWO_DAYS_MS
-                step++
+                }.awaitAll()
             }
-            if (inWindow) {
-                found += RawWindow(winStart, rangeEnd, slowConstraints.size)
-            }
-            mergeWindows(found, TWO_DAYS_MS)
+
+            val allSlow = ArrayList<RawWindow>()
+            for (list in chunkWindows) allSlow.addAll(list)
+            // Seamless merge across chunk boundaries
+            mergeWindows(allSlow, TWO_DAYS_MS * 2L)
         }
 
         if (slowWindows.isEmpty()) return emptyList()
 
-        // ---- STEP 2 (6-hour step): Slow + Medium (Mars, Sun, Venus, Mercury) ----
-        val slowAndMed = slowConstraints + mediumConstraints
-        val medWindows = ArrayList<RawWindow>()
-        for ((idx, win) in slowWindows.withIndex()) {
-            currentCoroutineContext().ensureActive()
-            onProgress(0.32f + 0.28f * (idx.toFloat() / slowWindows.size.coerceAtLeast(1)))
-            if (mediumConstraints.isEmpty() && slowConstraints.isEmpty()) {
-                medWindows += win
-                continue
-            }
-            var t = win.startMs
-            var inMatch = false
-            var mStart = win.startMs
-            var iter = 0
-            while (t <= win.endMs) {
-                if (iter++ % 64 == 0) currentCoroutineContext().ensureActive()
-                val jdUt = EphemerisEngine.epochMillisToJulianDayUt(t)
-                val ok = slowAndMed.all { (g, r) ->
-                    EphemerisEngine.grahaSiderealRasi(g, jdUt, refLat, refLon, ayanamsaType, nodeType) == r
-                }
-                if (ok) {
-                    if (!inMatch) {
-                        inMatch = true
-                        mStart = (t - SIX_HOURS_MS).coerceAtLeast(rangeStart)
+        // ---- STEP 2 (6-hour step, Multi-Core Parallel): Slow + Medium (Mars, Sun, Venus, Mercury) ----
+        val slowAndMedSet = buildConstraintSet(slowConstraints + mediumConstraints)
+        val mergedMed = if (slowAndMedSet.isEmpty) {
+            slowWindows
+        } else {
+            // Partition either a single wide window into coreChunks slices, or split slowWindows into coreChunks buckets
+            val workUnits: List<List<RawWindow>> = if (slowWindows.size == 1) {
+                val single = slowWindows[0]
+                val totalMedSteps = (((single.endMs - single.startMs) / SIX_HOURS_MS) + 1L).coerceAtLeast(1L)
+                if (totalMedSteps >= coreChunks * 8L) {
+                    val stepsPerChunk = (totalMedSteps + coreChunks - 1L) / coreChunks
+                    (0 until coreChunks).mapNotNull { idx ->
+                        val sStep = idx * stepsPerChunk
+                        val eStep = minOf(totalMedSteps - 1L, (idx + 1L) * stepsPerChunk - 1L)
+                        if (sStep > eStep) null
+                        else listOf(
+                            RawWindow(
+                                startMs = single.startMs + sStep * SIX_HOURS_MS,
+                                endMs = minOf(single.endMs, single.startMs + eStep * SIX_HOURS_MS),
+                                score = single.score
+                            )
+                        )
                     }
-                } else if (inMatch) {
-                    inMatch = false
-                    medWindows += RawWindow(mStart, (t + SIX_HOURS_MS).coerceAtMost(rangeEnd), slowAndMed.size)
-                    if (medWindows.size > MAX_RESULTS_RETURNED * 4 && moonConstraint == null && lagnaConstraint == null) break
+                } else {
+                    listOf(slowWindows)
                 }
-                t += SIX_HOURS_MS
+            } else {
+                val buckets = minOf(coreChunks, slowWindows.size)
+                val perBucket = (slowWindows.size + buckets - 1) / buckets
+                slowWindows.chunked(perBucket)
             }
-            if (inMatch) {
-                medWindows += RawWindow(mStart, win.endMs.coerceAtMost(rangeEnd), slowAndMed.size)
+
+            val totalMedStepsAll = workUnits.sumOf { bucket ->
+                bucket.sumOf { w -> (((w.endMs - w.startMs) / SIX_HOURS_MS) + 1L).coerceAtLeast(1L) }
+            }.coerceAtLeast(1L)
+            val completedMedSteps = AtomicLong(0L)
+
+            val medChunkResults = coroutineScope {
+                workUnits.map { bucket ->
+                    async(Dispatchers.Default) {
+                        val localMed = ArrayList<RawWindow>()
+                        for (win in bucket) {
+                            currentCoroutineContext().ensureActive()
+                            var t = win.startMs
+                            var inMatch = false
+                            var mStart = win.startMs
+                            var iter = 0L
+                            while (t <= win.endMs) {
+                                if ((iter and 63L) == 0L) {
+                                    currentCoroutineContext().ensureActive()
+                                    if (iter > 0L) {
+                                        val done = completedMedSteps.addAndGet(64L)
+                                        emitter.tryEmit(
+                                            0.32f + 0.28f * (done.toFloat() / totalMedStepsAll.toFloat()).coerceIn(0f, 1f)
+                                        )
+                                    }
+                                }
+                                val ok = matchesAllConstraints(t, slowAndMedSet, refLat, refLon, ayanamsaType, nodeType)
+                                if (ok) {
+                                    if (!inMatch) {
+                                        inMatch = true
+                                        mStart = (t - SIX_HOURS_MS).coerceAtLeast(rangeStart)
+                                    }
+                                } else if (inMatch) {
+                                    inMatch = false
+                                    localMed += RawWindow(mStart, (t + SIX_HOURS_MS).coerceAtMost(rangeEnd), slowAndMedSet.size)
+                                    if (localMed.size > MAX_RESULTS_RETURNED * 4 && moonConstraint == null && lagnaConstraint == null) {
+                                        break
+                                    }
+                                }
+                                t += SIX_HOURS_MS
+                                iter++
+                            }
+                            if (inMatch) {
+                                val paddedEnd = (win.endMs + SIX_HOURS_MS).coerceAtMost(rangeEnd)
+                                localMed += RawWindow(mStart, paddedEnd, slowAndMedSet.size)
+                            }
+                            val rem = iter and 63L
+                            if (rem > 0L) {
+                                val done = completedMedSteps.addAndGet(rem)
+                                emitter.tryEmit(
+                                    0.32f + 0.28f * (done.toFloat() / totalMedStepsAll.toFloat()).coerceIn(0f, 1f)
+                                )
+                            }
+                        }
+                        localMed
+                    }
+                }.awaitAll()
             }
+
+            val allMed = ArrayList<RawWindow>()
+            for (list in medChunkResults) allMed.addAll(list)
+            // Seamless merge across chunk edges
+            mergeWindows(allMed, SIX_HOURS_MS * 2L)
         }
-        val mergedMed = mergeWindows(medWindows, SIX_HOURS_MS)
+
         if (mergedMed.isEmpty()) return emptyList()
 
         // ---- STEP 3 (2-hour step + 5-min binary search): Moon & exact boundary refinement ----
-        val allNonLagna = if (moonConstraint != null) slowAndMed + (Graha.MOON to moonConstraint) else slowAndMed
+        val allNonLagnaList = if (moonConstraint != null) {
+            slowConstraints + mediumConstraints + (Graha.MOON to moonConstraint)
+        } else {
+            slowConstraints + mediumConstraints
+        }
+        val allNonLagnaSet = buildConstraintSet(allNonLagnaList)
         val refinedPlanetWindows = ArrayList<RawWindow>()
 
         for ((idx, win) in mergedMed.withIndex()) {
             currentCoroutineContext().ensureActive()
-            onProgress(0.60f + 0.22f * (idx.toFloat() / mergedMed.size.coerceAtLeast(1)))
+            emitter.tryEmit(0.60f + 0.22f * (idx.toFloat() / mergedMed.size.coerceAtLeast(1)))
 
             if (moonConstraint != null) {
                 var t = win.startMs
@@ -291,18 +503,15 @@ object ReverseTimeMachineEngine {
                 var mStart = win.startMs
                 var iter = 0
                 while (t <= win.endMs) {
-                    if (iter++ % 64 == 0) currentCoroutineContext().ensureActive()
-                    val jdUt = EphemerisEngine.epochMillisToJulianDayUt(t)
-                    val ok = allNonLagna.all { (g, r) ->
-                        EphemerisEngine.grahaSiderealRasi(g, jdUt, refLat, refLon, ayanamsaType, nodeType) == r
-                    }
+                    if ((iter++ and 63) == 0) currentCoroutineContext().ensureActive()
+                    val ok = matchesAllConstraints(t, allNonLagnaSet, refLat, refLon, ayanamsaType, nodeType)
                     if (ok) {
                         if (!inMatch) {
                             inMatch = true
                             mStart = binarySearchEdge(
                                 outsideMs = (t - TWO_HOURS_MS).coerceAtLeast(rangeStart),
                                 insideMs = t,
-                                constraints = allNonLagna,
+                                constraints = allNonLagnaSet,
                                 refLat = refLat,
                                 refLon = refLon,
                                 ayanamsaType = ayanamsaType,
@@ -314,27 +523,27 @@ object ReverseTimeMachineEngine {
                         val mEnd = binarySearchEdge(
                             outsideMs = t,
                             insideMs = (t - TWO_HOURS_MS).coerceAtLeast(mStart),
-                            constraints = allNonLagna,
+                            constraints = allNonLagnaSet,
                             refLat = refLat,
                             refLon = refLon,
                             ayanamsaType = ayanamsaType,
                             nodeType = nodeType
                         )
-                        refinedPlanetWindows += RawWindow(mStart, mEnd, allNonLagna.size)
+                        refinedPlanetWindows += RawWindow(mStart, mEnd, allNonLagnaSet.size)
                         if (refinedPlanetWindows.size >= MAX_RESULTS_RETURNED * 2 && lagnaConstraint == null) break
                     }
                     t += TWO_HOURS_MS
                 }
                 if (inMatch) {
-                    refinedPlanetWindows += RawWindow(mStart, win.endMs, allNonLagna.size)
+                    refinedPlanetWindows += RawWindow(mStart, win.endMs, allNonLagnaSet.size)
                 }
-            } else if (allNonLagna.isNotEmpty()) {
+            } else if (allNonLagnaSet.isNotEmpty) {
                 // Refine entry/exit boundaries to 5-minute precision
                 val probeMid = win.startMs + (win.endMs - win.startMs) / 2L
-                val refinedStart = refineWindowStart(win.startMs, probeMid, allNonLagna, refLat, refLon, ayanamsaType, nodeType)
-                val refinedEnd = refineWindowEnd(probeMid, win.endMs, allNonLagna, refLat, refLon, ayanamsaType, nodeType)
+                val refinedStart = refineWindowStart(win.startMs, probeMid, allNonLagnaSet, refLat, refLon, ayanamsaType, nodeType)
+                val refinedEnd = refineWindowEnd(probeMid, win.endMs, allNonLagnaSet, refLat, refLon, ayanamsaType, nodeType)
                 if (refinedStart <= refinedEnd) {
-                    refinedPlanetWindows += RawWindow(refinedStart, refinedEnd, allNonLagna.size)
+                    refinedPlanetWindows += RawWindow(refinedStart, refinedEnd, allNonLagnaSet.size)
                 }
             } else {
                 // Only Lagna was placed
@@ -354,13 +563,13 @@ object ReverseTimeMachineEngine {
         val lagnaResults = ArrayList<TimeMachineMatch>()
         for ((idx, win) in cleanPlanetWindows.withIndex()) {
             currentCoroutineContext().ensureActive()
-            onProgress(0.82f + 0.16f * (idx.toFloat() / cleanPlanetWindows.size.coerceAtLeast(1)))
+            emitter.tryEmit(0.82f + 0.16f * (idx.toFloat() / cleanPlanetWindows.size.coerceAtLeast(1)))
             var t = win.startMs
             var inLagna = false
             var lStart = t
             var iter = 0
             while (t <= win.endMs) {
-                if (iter++ % 128 == 0) currentCoroutineContext().ensureActive()
+                if ((iter++ and 127) == 0) currentCoroutineContext().ensureActive()
                 val jdUt = EphemerisEngine.epochMillisToJulianDayUt(t)
                 val ascRasi = EphemerisEngine.grahaSiderealRasi(
                     Graha.LAGNA, jdUt, refLat, refLon, ayanamsaType, nodeType
@@ -397,6 +606,11 @@ object ReverseTimeMachineEngine {
         return lagnaResults
     }
 
+    private class PartialChunkResult(
+        val bestScore: Int,
+        val timestamps: LongArray
+    )
+
     private suspend fun runPartialPipeline(
         rangeStart: Long,
         rangeEnd: Long,
@@ -407,72 +621,108 @@ object ReverseTimeMachineEngine {
         ayanamsaType: AyanamsaType,
         nodeType: NodeType,
         totalConstraints: Int,
-        onProgress: (Float) -> Unit
+        emitter: AtomicProgressEmitter
     ): List<TimeMachineMatch> {
         if (nonLagnaConstraints.isEmpty()) return emptyList()
-        // Adaptive coarse step: 1 day for <= 50y, 2 days for wider ranges
+        val constraintSet = buildConstraintSet(nonLagnaConstraints)
+
+        // Adaptive coarse step: 1 day for <= 60y, 2 days for wider ranges
         val spanYears = ((rangeEnd - rangeStart) / (365.25 * 86_400_000.0)).coerceAtLeast(1.0)
         val stepMs = if (spanYears > 60.0) TWO_DAYS_MS else 86_400_000L
-        val totalSteps = ((rangeEnd - rangeStart) / stepMs).coerceAtLeast(1L)
+        val totalSteps = (((rangeEnd - rangeStart) / stepMs) + 1L).coerceAtLeast(1L)
+        val coreChunks = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
+        val chunkCount = if (totalSteps >= coreChunks * 4L) coreChunks else 1
+        val stepsPerChunk = (totalSteps + chunkCount - 1L) / chunkCount
+        val completedSteps = AtomicLong(0L)
+        val lagnaBonus = if (lagnaConstraint != null) 1 else 0
 
-        var bestScore = 0
-        val bestSamples = ArrayList<Pair<Long, Int>>()
-        var t = rangeStart
-        var step = 0L
+        val chunkResults = coroutineScope {
+            (0 until chunkCount).map { chunkIdx ->
+                async(Dispatchers.Default) {
+                    val startStep = chunkIdx * stepsPerChunk
+                    val endStep = minOf(totalSteps - 1L, (chunkIdx + 1L) * stepsPerChunk - 1L)
+                    if (startStep > endStep) return@async PartialChunkResult(0, LongArray(0))
 
-        while (t <= rangeEnd) {
-            if (step % 64L == 0L) {
-                currentCoroutineContext().ensureActive()
-                onProgress(0.10f + 0.80f * (step.toFloat() / totalSteps.toFloat()).coerceIn(0f, 1f))
-            }
-            val jdUt = EphemerisEngine.epochMillisToJulianDayUt(t)
-            var matched = 0
-            for ((g, target) in nonLagnaConstraints) {
-                if (EphemerisEngine.grahaSiderealRasi(g, jdUt, refLat, refLon, ayanamsaType, nodeType) == target) {
-                    matched++
+                    var bestScore = 0
+                    var buf = LongArray(32)
+                    var count = 0
+                    var t = rangeStart + startStep * stepMs
+                    val chunkEndMs = minOf(rangeEnd, rangeStart + endStep * stepMs)
+                    var localSteps = 0L
+
+                    while (t <= chunkEndMs) {
+                        if ((localSteps and 63L) == 0L) {
+                            currentCoroutineContext().ensureActive()
+                            if (localSteps > 0L) {
+                                val done = completedSteps.addAndGet(64L)
+                                emitter.tryEmit(0.10f + 0.80f * (done.toFloat() / totalSteps.toFloat()).coerceIn(0f, 1f))
+                            }
+                        }
+                        val matched = countMatchedConstraints(t, constraintSet, refLat, refLon, ayanamsaType, nodeType)
+                        val effectiveScore = matched + lagnaBonus
+                        if (effectiveScore > bestScore && matched > 0) {
+                            bestScore = effectiveScore
+                            count = 0
+                            buf[count++] = t
+                        } else if (effectiveScore == bestScore && bestScore > 0) {
+                            if (count == buf.size) buf = buf.copyOf(buf.size * 2)
+                            buf[count++] = t
+                        }
+                        t += stepMs
+                        localSteps++
+                    }
+                    val rem = localSteps and 63L
+                    if (rem > 0L) {
+                        val done = completedSteps.addAndGet(rem)
+                        emitter.tryEmit(0.10f + 0.80f * (done.toFloat() / totalSteps.toFloat()).coerceIn(0f, 1f))
+                    }
+                    PartialChunkResult(bestScore, buf.copyOf(count))
+                }
+            }.awaitAll()
+        }
+
+        var globalBest = 0
+        for (cr in chunkResults) {
+            if (cr.bestScore > globalBest) globalBest = cr.bestScore
+        }
+        if (globalBest <= 0) return emptyList()
+
+        // Merge consecutive timestamps across ordered chunks seamlessly (boundary windows never split)
+        val merged = ArrayList<TimeMachineMatch>()
+        var hasActive = false
+        var wStart = 0L
+        var wEnd = 0L
+
+        for (cr in chunkResults) {
+            if (cr.bestScore != globalBest) continue
+            val tsArr = cr.timestamps
+            for (i in tsArr.indices) {
+                val ts = tsArr[i]
+                if (!hasActive) {
+                    hasActive = true
+                    wStart = ts
+                    wEnd = ts + stepMs
+                } else if (ts <= wEnd + stepMs) {
+                    wEnd = ts + stepMs
+                } else {
+                    merged += TimeMachineMatch(
+                        startMillis = wStart,
+                        endMillis = wEnd.coerceAtMost(rangeEnd),
+                        matchedCount = globalBest.coerceAtMost(totalConstraints),
+                        totalConstraints = totalConstraints,
+                        isPartial = true
+                    )
+                    wStart = ts
+                    wEnd = ts + stepMs
+                    if (merged.size >= MAX_RESULTS_RETURNED) return merged
                 }
             }
-            // Lagna can always match ~2 hours every day, so add +1 if lagnaConstraint != null
-            val effectiveScore = matched + (if (lagnaConstraint != null) 1 else 0)
-            if (effectiveScore > bestScore && matched > 0) {
-                bestScore = effectiveScore
-                bestSamples.clear()
-                bestSamples += (t to effectiveScore)
-            } else if (effectiveScore == bestScore && bestScore > 0) {
-                bestSamples += (t to effectiveScore)
-            }
-            t += stepMs
-            step++
         }
-
-        if (bestSamples.isEmpty()) return emptyList()
-
-        // Merge consecutive samples with gap <= 2 * stepMs
-        val merged = ArrayList<TimeMachineMatch>()
-        var wStart = bestSamples.first().first
-        var wEnd = wStart + stepMs
-        for (i in 1 until bestSamples.size) {
-            val ts = bestSamples[i].first
-            if (ts <= wEnd + stepMs) {
-                wEnd = ts + stepMs
-            } else {
-                merged += TimeMachineMatch(
-                    startMillis = wStart,
-                    endMillis = wEnd.coerceAtMost(rangeEnd),
-                    matchedCount = bestScore.coerceAtMost(totalConstraints),
-                    totalConstraints = totalConstraints,
-                    isPartial = true
-                )
-                wStart = ts
-                wEnd = ts + stepMs
-                if (merged.size >= MAX_RESULTS_RETURNED) break
-            }
-        }
-        if (merged.size < MAX_RESULTS_RETURNED) {
+        if (hasActive && merged.size < MAX_RESULTS_RETURNED) {
             merged += TimeMachineMatch(
                 startMillis = wStart,
                 endMillis = wEnd.coerceAtMost(rangeEnd),
-                matchedCount = bestScore.coerceAtMost(totalConstraints),
+                matchedCount = globalBest.coerceAtMost(totalConstraints),
                 totalConstraints = totalConstraints,
                 isPartial = true
             )
@@ -483,7 +733,7 @@ object ReverseTimeMachineEngine {
     private fun binarySearchEdge(
         outsideMs: Long,
         insideMs: Long,
-        constraints: List<Pair<Graha, Int>>,
+        constraints: ConstraintSet,
         refLat: Double,
         refLon: Double,
         ayanamsaType: AyanamsaType,
@@ -493,10 +743,7 @@ object ReverseTimeMachineEngine {
         var ins = insideMs
         while (abs(ins - out) > FIVE_MINUTES_MS) {
             val mid = out + (ins - out) / 2L
-            val jdUt = EphemerisEngine.epochMillisToJulianDayUt(mid)
-            val ok = constraints.all { (g, r) ->
-                EphemerisEngine.grahaSiderealRasi(g, jdUt, refLat, refLon, ayanamsaType, nodeType) == r
-            }
+            val ok = matchesAllConstraints(mid, constraints, refLat, refLon, ayanamsaType, nodeType)
             if (ok) ins = mid else out = mid
         }
         return ins
@@ -505,20 +752,15 @@ object ReverseTimeMachineEngine {
     private fun refineWindowStart(
         startMs: Long,
         insideProbe: Long,
-        constraints: List<Pair<Graha, Int>>,
+        constraints: ConstraintSet,
         refLat: Double,
         refLon: Double,
         ayanamsaType: AyanamsaType,
         nodeType: NodeType
     ): Long {
-        // Walk from startMs forward in 1h steps to find first inside point, then binary search to 5m
         var t = startMs
         while (t <= insideProbe) {
-            val jdUt = EphemerisEngine.epochMillisToJulianDayUt(t)
-            if (constraints.all { (g, r) ->
-                    EphemerisEngine.grahaSiderealRasi(g, jdUt, refLat, refLon, ayanamsaType, nodeType) == r
-                }
-            ) {
+            if (matchesAllConstraints(t, constraints, refLat, refLon, ayanamsaType, nodeType)) {
                 return if (t == startMs) startMs else binarySearchEdge(
                     t - 3_600_000L, t, constraints, refLat, refLon, ayanamsaType, nodeType
                 )
@@ -531,7 +773,7 @@ object ReverseTimeMachineEngine {
     private fun refineWindowEnd(
         insideProbe: Long,
         endMs: Long,
-        constraints: List<Pair<Graha, Int>>,
+        constraints: ConstraintSet,
         refLat: Double,
         refLon: Double,
         ayanamsaType: AyanamsaType,
@@ -539,11 +781,7 @@ object ReverseTimeMachineEngine {
     ): Long {
         var t = endMs
         while (t >= insideProbe) {
-            val jdUt = EphemerisEngine.epochMillisToJulianDayUt(t)
-            if (constraints.all { (g, r) ->
-                    EphemerisEngine.grahaSiderealRasi(g, jdUt, refLat, refLon, ayanamsaType, nodeType) == r
-                }
-            ) {
+            if (matchesAllConstraints(t, constraints, refLat, refLon, ayanamsaType, nodeType)) {
                 return if (t == endMs) endMs else binarySearchEdge(
                     t + 3_600_000L, t, constraints, refLat, refLon, ayanamsaType, nodeType
                 )
@@ -557,7 +795,7 @@ object ReverseTimeMachineEngine {
         if (windows.isEmpty()) return emptyList()
         val sorted = windows.sortedBy { it.startMs }
         val result = ArrayList<RawWindow>()
-        var cur = sorted.first()
+        var cur = sorted[0]
         for (i in 1 until sorted.size) {
             val next = sorted[i]
             if (next.startMs <= cur.endMs + gapToleranceMs) {

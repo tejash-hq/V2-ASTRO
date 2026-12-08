@@ -91,16 +91,16 @@ data class ChartUiState(
     val isTimezoneManualOverride: Boolean = false,
     val isResolvingCoordTz: Boolean = false,
     val citySearchQuery: String = "",
-    val citySearchResults: List<CityLocation> = LocationAndTimezoneService.ALL_PRESETS,
+    val citySearchResults: ImmutableList<CityLocation> = LocationAndTimezoneService.ALL_PRESETS.toImmutableList(),
     val isSearchingCities: Boolean = false,
     val chart: ChartCalculation,
-    val formattedPositions: List<FormattedPositionRow>,
+    val formattedPositions: ImmutableList<FormattedPositionRow>,
     val selectedVarga: VargaType = VargaType.D1,
-    val vargaBodiesByRasi: Map<Int, List<PlanetaryPosition>>,
+    val vargaBodiesByRasi: ImmutableMap<Int, ImmutableList<PlanetaryPosition>>,
     val vargaLagnaRasiIndex: Int,
     val activeProfileId: String? = null,
     val activeProfileName: String? = null,
-    val savedProfiles: List<SavedProfile> = emptyList(),
+    val savedProfiles: ImmutableList<SavedProfile> = emptyImmutableList(),
     val isExporting: Boolean = false,
     val pendingExportFile: GeneratedExportFile? = null,
     val snackbarMessage: String? = null
@@ -117,8 +117,8 @@ data class FormattedTransitCard(
 @Immutable
 data class TransitsUiState(
     val gocharaSnapshot: GocharaSnapshot? = null,
-    val formattedCards: List<FormattedTransitCard> = emptyList(),
-    val overlayByRasi: Map<Int, List<PlanetaryPosition>> = emptyMap(),
+    val formattedCards: ImmutableList<FormattedTransitCard> = emptyImmutableList(),
+    val overlayByRasi: ImmutableMap<Int, ImmutableList<PlanetaryPosition>> = emptyImmutableMap(),
     val isLoadingTransits: Boolean = true,
     val transitTargetDateLabel: String? = null
 )
@@ -143,9 +143,9 @@ data class FlatDashaRow(
 @Immutable
 data class DashaUiState(
     val dashaTree: VimshottariTree,
-    val expandedDashaIds: Set<String> = emptySet(),
-    val dashaChildrenMap: Map<String, List<DashaNode>> = emptyMap(),
-    val flatVisibleRows: List<FlatDashaRow> = emptyList(),
+    val expandedDashaIds: ImmutableSet<String> = emptyImmutableSet(),
+    val dashaChildrenMap: ImmutableMap<String, ImmutableList<DashaNode>> = emptyImmutableMap(),
+    val flatVisibleRows: ImmutableList<FlatDashaRow> = emptyImmutableList(),
     val highlightedDashaId: String? = null,
     val targetLookupMillis: Long? = null,
     val targetLookupDateLabel: String? = null,
@@ -166,7 +166,7 @@ data class FormattedTimeMachineMatch(
 
 @Immutable
 data class TimeMachineUiState(
-    val sandboxPlacements: Map<Graha, Int> = emptyMap(),
+    val sandboxPlacements: ImmutableMap<Graha, Int> = emptyImmutableMap(),
     val selectedPoolGraha: Graha? = null,
     val tmStartYearText: String = "1950",
     val tmEndYearText: String = "2050",
@@ -176,8 +176,8 @@ data class TimeMachineUiState(
     val tmIsSearching: Boolean = false,
     val tmProgress: Float = 0f,
     val tmProgressPercent: Int = 0,
-    val tmMatches: List<TimeMachineMatch> = emptyList(),
-    val formattedMatches: List<FormattedTimeMachineMatch> = emptyList(),
+    val tmMatches: ImmutableList<TimeMachineMatch> = emptyImmutableList(),
+    val formattedMatches: ImmutableList<FormattedTimeMachineMatch> = emptyImmutableList(),
     val tmIsPartialFallback: Boolean = false,
     val tmTotalFound: Int = 0,
     val tmHasSearched: Boolean = false
@@ -280,7 +280,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 formattedPositions = initialFormattedPositions,
                 vargaBodiesByRasi = initialVargaMap,
                 vargaLagnaRasiIndex = initialLagnaRasi,
-                savedProfiles = emptyList()
+                savedProfiles = emptyImmutableList()
             )
         )
         chartState = _chartState.asStateFlow()
@@ -297,7 +297,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             val savedProfiles = repository.loadProfiles()
             if (savedProfiles.isNotEmpty()) {
-                _chartState.update { it.copy(savedProfiles = savedProfiles) }
+                _chartState.update { it.copy(savedProfiles = savedProfiles.toImmutableList()) }
             }
         }
 
@@ -399,7 +399,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         if (trimmed.length < 2) {
             _chartState.update {
                 it.copy(
-                    citySearchResults = LocationAndTimezoneService.ALL_PRESETS,
+                    citySearchResults = LocationAndTimezoneService.ALL_PRESETS.toImmutableList(),
                     isSearchingCities = false
                 )
             }
@@ -409,7 +409,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
             _chartState.update { it.copy(isSearchingCities = true) }
             delay(300L)
             val results = LocationAndTimezoneService.searchCities(trimmed)
-            _chartState.update { it.copy(citySearchResults = results, isSearchingCities = false) }
+            _chartState.update { it.copy(citySearchResults = results.toImmutableList(), isSearchingCities = false) }
         }
     }
 
@@ -430,7 +430,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 zoneAbbreviation = resolved.zoneAbbreviation,
                 isTimezoneManualOverride = false,
                 citySearchQuery = "",
-                citySearchResults = LocationAndTimezoneService.ALL_PRESETS
+                citySearchResults = LocationAndTimezoneService.ALL_PRESETS.toImmutableList()
             )
         }
         recomputeBirthChartAndDashaAsync(resetVargaAndDrishti = true)
@@ -566,7 +566,10 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                     isSyncedToDashaDate = syncedDateLabel != null
                 )
                 val formattedCards = formatTransitCards(snapshot.cards, utcOffsetMin)
-                val overlayByRasi = snapshot.overlayPositions.values.groupBy { it.rasiIndex }
+                val overlayByRasi = snapshot.overlayPositions.values
+                    .groupBy { it.rasiIndex }
+                    .mapValues { (_, list) -> list.toImmutableList() }
+                    .toImmutableMap()
                 Triple(snapshot, formattedCards, overlayByRasi)
             }
             _transitsState.update {
@@ -593,11 +596,11 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
             val isAlreadyExpanded = node.id in cur.expandedDashaIds
             val (nextExpanded, nextChildrenMap, flatRows) = withContext(Dispatchers.Default) {
                 if (isAlreadyExpanded) {
-                    val exp = cur.expandedDashaIds - node.id
+                    val exp = (cur.expandedDashaIds.set - node.id).toImmutableSet()
                     val flat = flattenDashaTree(
                         tree = cur.dashaTree,
-                        expandedIds = exp,
-                        childrenMap = cur.dashaChildrenMap,
+                        expandedIds = exp.set,
+                        childrenMap = cur.dashaChildrenMap.map,
                         highlightedId = cur.highlightedDashaId,
                         targetLookupMillis = cur.targetLookupMillis,
                         targetLookupDateLabel = cur.targetLookupDateLabel,
@@ -606,17 +609,17 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                     )
                     Triple(exp, cur.dashaChildrenMap, flat)
                 } else {
-                    val updatedMap = if (cur.dashaChildrenMap.containsKey(node.id)) {
+                    val updatedMap = if (cur.dashaChildrenMap.map.containsKey(node.id)) {
                         cur.dashaChildrenMap
                     } else {
                         val children = VimshottariDashaEngine.computeChildren(node, cur.dashaTree.birthEpochMillis)
-                        cur.dashaChildrenMap + (node.id to children)
+                        (cur.dashaChildrenMap.map + (node.id to children.toImmutableList())).toImmutableMap()
                     }
-                    val exp = cur.expandedDashaIds + node.id
+                    val exp = (cur.expandedDashaIds.set + node.id).toImmutableSet()
                     val flat = flattenDashaTree(
                         tree = cur.dashaTree,
-                        expandedIds = exp,
-                        childrenMap = updatedMap,
+                        expandedIds = exp.set,
+                        childrenMap = updatedMap.map,
                         highlightedId = cur.highlightedDashaId,
                         targetLookupMillis = cur.targetLookupMillis,
                         targetLookupDateLabel = cur.targetLookupDateLabel,
@@ -701,8 +704,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
             val flat = withContext(Dispatchers.Default) {
                 flattenDashaTree(
                     tree = cur.dashaTree,
-                    expandedIds = cur.expandedDashaIds,
-                    childrenMap = cur.dashaChildrenMap,
+                    expandedIds = cur.expandedDashaIds.set,
+                    childrenMap = cur.dashaChildrenMap.map,
                     highlightedId = null,
                     targetLookupMillis = null,
                     targetLookupDateLabel = null,
@@ -745,18 +748,18 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
             val computed = withContext(Dispatchers.Default) {
                 val path = VimshottariDashaEngine.findActiveAntaramPath(tree, targetMillis)
                     ?: return@withContext null
-                val bhuktis = VimshottariDashaEngine.computeChildren(path.maha, tree.birthEpochMillis)
-                val antarams = VimshottariDashaEngine.computeChildren(path.bhukti, tree.birthEpochMillis)
-                val nextExpanded = setOf(path.maha.id, path.bhukti.id)
-                val nextChildren = cur.dashaChildrenMap +
+                val bhuktis = VimshottariDashaEngine.computeChildren(path.maha, tree.birthEpochMillis).toImmutableList()
+                val antarams = VimshottariDashaEngine.computeChildren(path.bhukti, tree.birthEpochMillis).toImmutableList()
+                val nextExpanded = setOf(path.maha.id, path.bhukti.id).toImmutableSet()
+                val nextChildren = (cur.dashaChildrenMap.map +
                     (path.maha.id to bhuktis) +
-                    (path.bhukti.id to antarams)
+                    (path.bhukti.id to antarams)).toImmutableMap()
                 val targetLookupMs = if (isCustomLookup) targetMillis else null
                 val targetLabel = if (isCustomLookup) formattedDateLabel else null
                 val flatRows = flattenDashaTree(
                     tree = tree,
-                    expandedIds = nextExpanded,
-                    childrenMap = nextChildren,
+                    expandedIds = nextExpanded.set,
+                    childrenMap = nextChildren.map,
                     highlightedId = path.antaram.id,
                     targetLookupMillis = targetLookupMs,
                     targetLookupDateLabel = targetLabel,
@@ -804,8 +807,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
     private fun resetDashaExpansionState(clearInputField: Boolean) {
         _dashaState.update {
             it.copy(
-                expandedDashaIds = emptySet(),
-                dashaChildrenMap = emptyMap(),
+                expandedDashaIds = emptyImmutableSet(),
+                dashaChildrenMap = emptyImmutableMap(),
                 highlightedDashaId = null,
                 targetLookupMillis = null,
                 targetLookupDateLabel = null,
@@ -838,11 +841,11 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
             nodeType = cur.nodeType,
             updatedAtMillis = System.currentTimeMillis()
         )
-        val updated = (cur.savedProfiles.filterNot { it.id == profile.id } + profile)
+        val updated = (cur.savedProfiles.items.filterNot { it.id == profile.id } + profile)
             .sortedByDescending { it.updatedAtMillis }
         _chartState.update {
             it.copy(
-                savedProfiles = updated,
+                savedProfiles = updated.toImmutableList(),
                 activeProfileId = profile.id,
                 activeProfileName = profile.name,
                 snackbarMessage = BilingualStrings.t(
@@ -894,7 +897,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         val cleanName = newName.trim()
         if (cleanName.isBlank()) return
         val cur = _chartState.value
-        val existing = cur.savedProfiles.firstOrNull { it.id == profileId } ?: return
+        val existing = cur.savedProfiles.items.firstOrNull { it.id == profileId } ?: return
         val updatedProfile = if (updateWithCurrentInputs) {
             existing.copy(
                 name = cleanName,
@@ -916,11 +919,11 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 updatedAtMillis = System.currentTimeMillis()
             )
         }
-        val list = cur.savedProfiles.map { if (it.id == profileId) updatedProfile else it }
+        val list = cur.savedProfiles.items.map { if (it.id == profileId) updatedProfile else it }
             .sortedByDescending { it.updatedAtMillis }
         _chartState.update {
             it.copy(
-                savedProfiles = list,
+                savedProfiles = list.toImmutableList(),
                 activeProfileName = if (it.activeProfileId == profileId) updatedProfile.name else it.activeProfileName
             )
         }
@@ -931,10 +934,10 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
 
     fun deleteProfile(profileId: String) {
         val cur = _chartState.value
-        val list = cur.savedProfiles.filterNot { it.id == profileId }
+        val list = cur.savedProfiles.items.filterNot { it.id == profileId }
         _chartState.update {
             it.copy(
-                savedProfiles = list,
+                savedProfiles = list.toImmutableList(),
                 activeProfileId = if (it.activeProfileId == profileId) null else it.activeProfileId,
                 activeProfileName = if (it.activeProfileId == profileId) null else it.activeProfileName
             )
@@ -1005,7 +1008,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun placeGrahaInRasi(graha: Graha, rasiIndex: Int) {
-        val next = _timeMachineState.value.sandboxPlacements.toMutableMap()
+        val next = _timeMachineState.value.sandboxPlacements.map.toMutableMap()
         next[graha] = rasiIndex
         if (graha == Graha.RAHU) {
             next[Graha.KETU] = (rasiIndex + 6) % 12
@@ -1015,7 +1018,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         val warning = ReverseTimeMachineEngine.checkElongationImpossibility(next)
         _timeMachineState.update {
             it.copy(
-                sandboxPlacements = next,
+                sandboxPlacements = next.toImmutableMap(),
                 selectedPoolGraha = null,
                 tmElongationWarning = warning
             )
@@ -1023,14 +1026,14 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun removeSandboxGraha(graha: Graha) {
-        val next = _timeMachineState.value.sandboxPlacements.toMutableMap()
+        val next = _timeMachineState.value.sandboxPlacements.map.toMutableMap()
         next.remove(graha)
         if (graha == Graha.RAHU) next.remove(Graha.KETU)
         if (graha == Graha.KETU) next.remove(Graha.RAHU)
         val warning = ReverseTimeMachineEngine.checkElongationImpossibility(next)
         _timeMachineState.update {
             it.copy(
-                sandboxPlacements = next,
+                sandboxPlacements = next.toImmutableMap(),
                 tmElongationWarning = warning
             )
         }
@@ -1040,11 +1043,11 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         timeMachineJob?.cancel()
         _timeMachineState.update {
             it.copy(
-                sandboxPlacements = emptyMap(),
+                sandboxPlacements = emptyImmutableMap(),
                 selectedPoolGraha = null,
                 tmElongationWarning = ElongationWarning(false, false),
-                tmMatches = emptyList(),
-                formattedMatches = emptyList(),
+                tmMatches = emptyImmutableList(),
+                formattedMatches = emptyImmutableList(),
                 tmHasSearched = false,
                 tmIsSearching = false,
                 tmProgress = 0f,
@@ -1087,8 +1090,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                     tmProgress = 0.01f,
                     tmProgressPercent = 1,
                     tmHasSearched = true,
-                    tmMatches = emptyList(),
-                    formattedMatches = emptyList()
+                    tmMatches = emptyImmutableList(),
+                    formattedMatches = emptyImmutableList()
                 )
             }
 
@@ -1096,7 +1099,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
             var lastEmitUptime = 0L
             val searchBundle = withContext(Dispatchers.Default) {
                 val result = ReverseTimeMachineEngine.search(
-                    placements = tm.sandboxPlacements,
+                    placements = tm.sandboxPlacements.map,
                     startYear = startY,
                     endYear = endY,
                     refLat = refLoc.latitude,
@@ -1130,7 +1133,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                     tmIsSearching = false,
                     tmProgress = 1f,
                     tmProgressPercent = 100,
-                    tmMatches = result.matches,
+                    tmMatches = result.matches.toImmutableList(),
                     formattedMatches = formatted,
                     tmIsPartialFallback = result.isPartialFallback,
                     tmTotalFound = result.totalFoundBeforeCap
@@ -1291,8 +1294,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 val ayanText = formatAyanamsaDeg(nextChart.ayanamsaDeg)
                 val flatRows = flattenDashaTree(
                     tree = nextDasha,
-                    expandedIds = if (resetVargaAndDrishti) emptySet() else dState.expandedDashaIds,
-                    childrenMap = if (resetVargaAndDrishti) emptyMap() else dState.dashaChildrenMap,
+                    expandedIds = if (resetVargaAndDrishti) emptySet() else dState.expandedDashaIds.set,
+                    childrenMap = if (resetVargaAndDrishti) emptyMap() else dState.dashaChildrenMap.map,
                     highlightedId = if (resetVargaAndDrishti) null else dState.highlightedDashaId,
                     targetLookupMillis = if (resetVargaAndDrishti) null else dState.targetLookupMillis,
                     targetLookupDateLabel = if (resetVargaAndDrishti) null else dState.targetLookupDateLabel,
@@ -1330,18 +1333,18 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
 
     private data class DashaExpandBundle(
         val path: ActiveDashaPath,
-        val expandedIds: Set<String>,
-        val childrenMap: Map<String, List<DashaNode>>,
-        val flatRows: List<FlatDashaRow>
+        val expandedIds: ImmutableSet<String>,
+        val childrenMap: ImmutableMap<String, ImmutableList<DashaNode>>,
+        val flatRows: ImmutableList<FlatDashaRow>
     )
 
     private data class ComputedChartBundle(
         val chart: ChartCalculation,
-        val formattedPositions: List<FormattedPositionRow>,
+        val formattedPositions: ImmutableList<FormattedPositionRow>,
         val ayanamsaText: String,
         val dashaTree: VimshottariTree,
-        val flatDashaRows: List<FlatDashaRow>,
-        val vargaBodiesByRasi: Map<Int, List<PlanetaryPosition>>,
+        val flatDashaRows: ImmutableList<FlatDashaRow>,
+        val vargaBodiesByRasi: ImmutableMap<Int, ImmutableList<PlanetaryPosition>>,
         val vargaLagnaRasiIndex: Int
     )
 
@@ -1361,10 +1364,11 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         private fun computeVargaDistribution(
             chart: ChartCalculation,
             varga: VargaType
-        ): Pair<Map<Int, List<PlanetaryPosition>>, Int> {
-            val grouped = chart.positions.groupBy { pos ->
-                VargaAndDignityEngine.computeVargaRasi(pos.siderealLongitude, varga)
-            }
+        ): Pair<ImmutableMap<Int, ImmutableList<PlanetaryPosition>>, Int> {
+            val grouped = chart.positions
+                .groupBy { pos -> VargaAndDignityEngine.computeVargaRasi(pos.siderealLongitude, varga) }
+                .mapValues { (_, list) -> list.toImmutableList() }
+                .toImmutableMap()
             val lagnaIdx = VargaAndDignityEngine.computeVargaRasi(chart.lagna.siderealLongitude, varga)
             return grouped to lagnaIdx
         }
@@ -1384,19 +1388,19 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         private fun formatAyanamsaDeg(deg: Double): String =
             "%.2f°".format(Locale.US, deg)
 
-        private fun formatPositionRows(chart: ChartCalculation): List<FormattedPositionRow> =
+        private fun formatPositionRows(chart: ChartCalculation): ImmutableList<FormattedPositionRow> =
             chart.positions.map { pos ->
                 FormattedPositionRow(
                     position = pos,
                     dmsText = pos.formatDms(),
                     padaText = pos.pada.toString()
                 )
-            }
+            }.toImmutableList()
 
         private fun formatTransitCards(
             cards: List<TransitCardData>,
             utcOffsetMinutes: Int
-        ): List<FormattedTransitCard> = cards.map { card ->
+        ): ImmutableList<FormattedTransitCard> = cards.map { card ->
             val ketuDegText = if (card.graha == Graha.RAHU && card.ketuSubNoteDegree != null) {
                 val kd = floor(card.ketuSubNoteDegree).toInt()
                 val km = floor((card.ketuSubNoteDegree - kd) * 60.0).toInt()
@@ -1412,12 +1416,12 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 ketuDegText = ketuDegText,
                 peyarchiWindowText = "$entryStr → $exitStr"
             )
-        }
+        }.toImmutableList()
 
         private fun formatTimeMachineMatches(
             matches: List<TimeMachineMatch>,
             refOffsetMinutes: Int
-        ): List<FormattedTimeMachineMatch> = matches.mapIndexed { idx, match ->
+        ): ImmutableList<FormattedTimeMachineMatch> = matches.mapIndexed { idx, match ->
             val startTxt = formatTimestampWithTime(match.startMillis, refOffsetMinutes)
             val endTxt = formatTimestampWithTime(match.endMillis, refOffsetMinutes)
             val durVal = String.format(Locale.US, "%.1f", match.durationDays)
@@ -1428,18 +1432,18 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 durationDaysEn = "$durVal days",
                 durationDaysTa = "$durVal நாள்"
             )
-        }
+        }.toImmutableList()
 
         private fun flattenDashaTree(
             tree: VimshottariTree,
             expandedIds: Set<String>,
-            childrenMap: Map<String, List<DashaNode>>,
+            childrenMap: Map<String, ImmutableList<DashaNode>>,
             highlightedId: String?,
             targetLookupMillis: Long?,
             targetLookupDateLabel: String?,
             utcOffsetMinutes: Int,
             nowMs: Long
-        ): List<FlatDashaRow> {
+        ): ImmutableList<FlatDashaRow> {
             val out = ArrayList<FlatDashaRow>(32)
 
             fun appendNode(node: DashaNode) {
@@ -1480,7 +1484,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 if (isExpanded && node.level < 5) {
                     val children = childrenMap[node.id]
                     if (children != null) {
-                        for (child in children) {
+                        for (child in children.items) {
                             appendNode(child)
                         }
                     }
@@ -1490,7 +1494,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
             for (maha in tree.mahadashas) {
                 appendNode(maha)
             }
-            return out
+            return out.toImmutableList()
         }
 
         fun formatTimestampShort(epochMillis: Long, utcOffsetMinutes: Int): String {

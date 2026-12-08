@@ -65,13 +65,14 @@ import com.example.export.ExportFormat
 import com.example.export.GeneratedExportFile
 import com.example.ui.BilingualStrings.caps
 import com.example.ui.BilingualStrings.t
+import com.example.ui.ImmutableList
 import com.example.ui.theme.LocalJyotishColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CitySearchBottomSheet(
     query: String,
-    results: List<CityLocation>,
+    results: ImmutableList<CityLocation>,
     isSearching: Boolean,
     lang: AppLanguage,
     onQueryChange: (String) -> Unit,
@@ -175,7 +176,7 @@ fun CitySearchBottomSheet(
                     }
                 } else {
                     items(
-                        items = results,
+                        items = results.items,
                         key = { "res_${it.displayTitle}_${it.latitude}_${it.longitude}" }
                     ) { city ->
                         CityRowItem(city = city, isGlobal = !city.isIndianPreset, onClick = {
@@ -244,7 +245,7 @@ private fun CityRowItem(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SavedProfilesBottomSheet(
-    savedProfiles: List<SavedProfile>,
+    savedProfiles: ImmutableList<SavedProfile>,
     activeProfileId: String?,
     activeProfileName: String?,
     lang: AppLanguage,
@@ -351,7 +352,7 @@ fun SavedProfilesBottomSheet(
                         .height(280.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(savedProfiles, key = { it.id }) { profile ->
+                    items(savedProfiles.items, key = { it.id }) { profile ->
                         val isActive = activeProfileId == profile.id
                         Surface(
                             shape = RoundedCornerShape(12.dp),

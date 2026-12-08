@@ -52,6 +52,7 @@ import com.example.ui.BilingualStrings.capsIfEn
 import com.example.ui.BilingualStrings.t
 import com.example.ui.FormattedPositionRow
 import com.example.ui.FormattedTransitCard
+import com.example.ui.ImmutableList
 import com.example.ui.TransitsUiState
 import com.example.ui.theme.LocalJyotishColors
 import com.example.ui.theme.dignityPillPalette
@@ -59,7 +60,7 @@ import com.example.ui.theme.grahaPillPalette
 
 @Composable
 fun PlanetaryPositionsTableCard(
-    formattedPositions: List<FormattedPositionRow>,
+    formattedPositions: ImmutableList<FormattedPositionRow>,
     selectedVarga: VargaType,
     activeDrishtiGraha: Graha?,
     lang: AppLanguage,
@@ -121,7 +122,7 @@ fun PlanetaryPositionsTableCard(
                         TableHeaderCell(caps(lang, "Dignity", "நிலை"), 114.dp, lang)
                     }
 
-                    formattedPositions.forEachIndexed { idx, row ->
+                    formattedPositions.items.forEachIndexed { idx, row ->
                         val pos = row.position
                         key(pos.graha) {
                             val isDrishtiActive = selectedVarga == VargaType.D1 && activeDrishtiGraha == pos.graha

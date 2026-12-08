@@ -2,20 +2,53 @@
 # You can control the set of applied configuration files using the
 # proguardFiles setting in build.gradle.
 #
-# For more details, see
+# For more details, see:
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve line numbers and source filenames for readable crash stack traces
+-keepattributes SourceFile,LineNumberTable
+-keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# ---- Thirukanidha Jyotish JSON, Profile, Deep-Link & Open-Meteo Models ----
+# Explicitly keep all serialized / JSON / location / chart input data classes & fields
+-keep class com.example.data.SavedProfile { *; }
+-keep class com.example.data.LocalDateTimeParts { *; }
+-keep class com.example.data.CityLocation { *; }
+-keep class com.example.data.ResolvedTimezoneOffset { *; }
+-keep class com.example.data.ParsedDeepLinkChart { *; }
+-keep class com.example.data.ThemePreference { *; }
+-keep class com.example.data.ThemePalette { *; }
+-keep class com.example.data.** { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep astronomical domain models, ChartInput/ChartCalculation DTOs, and enum entries
+-keep class com.example.astro.ChartCalculation { *; }
+-keep class com.example.astro.PlanetaryPosition { *; }
+-keep class com.example.astro.RasiInfo { *; }
+-keep class com.example.astro.NakshatraInfo { *; }
+-keep class com.example.astro.DashaBalance { *; }
+-keep class com.example.astro.DashaNode { *; }
+-keep class com.example.astro.ActiveDashaPath { *; }
+-keep class com.example.astro.VimshottariTree { *; }
+-keep class com.example.astro.PeyarchiWindow { *; }
+-keep class com.example.astro.TransitCardData { *; }
+-keep class com.example.astro.GocharaSnapshot { *; }
+-keep class com.example.astro.TimeMachineMatch { *; }
+-keep class com.example.astro.TimeMachineSearchResult { *; }
+-keep class com.example.astro.ElongationWarning { *; }
+-keep enum com.example.astro.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+
+# Keep Export payload & generated file descriptors
+-keep class com.example.export.ExportFormat { *; }
+-keep class com.example.export.ExportPayload { *; }
+-keep class com.example.export.GeneratedExportFile { *; }
+
+# Keep OkHttp / Kotlin coroutines optional platform references without R8 warnings
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn javax.annotation.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**

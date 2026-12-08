@@ -59,6 +59,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -77,7 +78,10 @@ import com.example.ui.BilingualStrings.caps
 import com.example.ui.BilingualStrings.capsIfEn
 import com.example.ui.BilingualStrings.t
 import com.example.ui.FormattedTimeMachineMatch
+import com.example.ui.ImmutableList
 import com.example.ui.TimeMachineUiState
+import com.example.ui.emptyImmutableList
+import com.example.ui.toImmutableList
 import com.example.ui.theme.LocalJyotishColors
 import com.example.ui.theme.grahaPillPalette
 
@@ -113,9 +117,12 @@ fun TimeMachineSandboxCard(
     val unassigned = remember(state.sandboxPlacements) {
         Graha.ALL_ORDERED.filter { it !in state.sandboxPlacements }
     }
-    val placedByRasi: Map<Int, List<Graha>> = remember(state.sandboxPlacements) {
-        state.sandboxPlacements.entries.groupBy({ it.value }, { it.key })
+    val placedByRasi: Map<Int, ImmutableList<Graha>> = remember(state.sandboxPlacements) {
+        state.sandboxPlacements.map.entries
+            .groupBy({ it.value }, { it.key })
+            .mapValues { (_, list) -> list.toImmutableList() }
     }
+    val emptyGrahaList = remember { emptyImmutableList<Graha>() }
     val lagnaRasi = state.sandboxPlacements[Graha.LAGNA]
 
     Card(
@@ -238,11 +245,12 @@ fun TimeMachineSandboxCard(
                 }
             }
 
-            // 1:1 Square South Indian 4x4 Sandbox Grid
+            // 1:1 Square South Indian 4x4 Sandbox Grid (GPU hardware-cached layer)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
+                    .graphicsLayer()
                     .clip(RoundedCornerShape(10.dp))
                     .border(1.5.dp, colors.accentIndigo.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
                     .background(colors.background)
@@ -255,7 +263,7 @@ fun TimeMachineSandboxCard(
                             key(rasiIdx) {
                                 SandboxRasiCell(
                                     rasiIndex = rasiIdx,
-                                    bodies = placedByRasi[rasiIdx].orEmpty(),
+                                    bodies = placedByRasi[rasiIdx] ?: emptyGrahaList,
                                     isLagna = rasiIdx == lagnaRasi,
                                     selectedPoolGraha = state.selectedPoolGraha,
                                     drawCache = drawCache,
@@ -275,7 +283,7 @@ fun TimeMachineSandboxCard(
                         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             SandboxRasiCell(
                                 rasiIndex = 10,
-                                bodies = placedByRasi[10].orEmpty(),
+                                bodies = placedByRasi[10] ?: emptyGrahaList,
                                 isLagna = 10 == lagnaRasi,
                                 selectedPoolGraha = state.selectedPoolGraha,
                                 drawCache = drawCache,
@@ -289,7 +297,7 @@ fun TimeMachineSandboxCard(
                             )
                             SandboxRasiCell(
                                 rasiIndex = 9,
-                                bodies = placedByRasi[9].orEmpty(),
+                                bodies = placedByRasi[9] ?: emptyGrahaList,
                                 isLagna = 9 == lagnaRasi,
                                 selectedPoolGraha = state.selectedPoolGraha,
                                 drawCache = drawCache,
@@ -366,7 +374,7 @@ fun TimeMachineSandboxCard(
                         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             SandboxRasiCell(
                                 rasiIndex = 3,
-                                bodies = placedByRasi[3].orEmpty(),
+                                bodies = placedByRasi[3] ?: emptyGrahaList,
                                 isLagna = 3 == lagnaRasi,
                                 selectedPoolGraha = state.selectedPoolGraha,
                                 drawCache = drawCache,
@@ -380,7 +388,7 @@ fun TimeMachineSandboxCard(
                             )
                             SandboxRasiCell(
                                 rasiIndex = 4,
-                                bodies = placedByRasi[4].orEmpty(),
+                                bodies = placedByRasi[4] ?: emptyGrahaList,
                                 isLagna = 4 == lagnaRasi,
                                 selectedPoolGraha = state.selectedPoolGraha,
                                 drawCache = drawCache,
@@ -401,7 +409,7 @@ fun TimeMachineSandboxCard(
                             key(rasiIdx) {
                                 SandboxRasiCell(
                                     rasiIndex = rasiIdx,
-                                    bodies = placedByRasi[rasiIdx].orEmpty(),
+                                    bodies = placedByRasi[rasiIdx] ?: emptyGrahaList,
                                     isLagna = rasiIdx == lagnaRasi,
                                     selectedPoolGraha = state.selectedPoolGraha,
                                     drawCache = drawCache,
@@ -889,7 +897,7 @@ fun TimeMachineMatchRowItem(
 @Composable
 private fun SandboxRasiCell(
     rasiIndex: Int,
-    bodies: List<Graha>,
+    bodies: ImmutableList<Graha>,
     isLagna: Boolean,
     selectedPoolGraha: Graha?,
     drawCache: SandboxDrawCache,
@@ -960,7 +968,7 @@ private fun SandboxRasiCell(
                 horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
             ) {
-                bodies.forEach { g ->
+                bodies.items.forEach { g ->
                     key(g) {
                         val pal = grahaPillPalette(g, colors.isDark)
                         Row(

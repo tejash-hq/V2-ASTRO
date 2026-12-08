@@ -13,7 +13,8 @@ object Vsop87Tables {
 
     fun sumSeries(terms: Array<Term>, tau: Double): Double {
         var s = 0.0
-        for (t in terms) {
+        for (i in terms.indices) {
+            val t = terms[i]
             s += t.a * cos(t.b + t.c * tau)
         }
         return s

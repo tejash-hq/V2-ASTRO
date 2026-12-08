@@ -58,6 +58,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +77,10 @@ import com.example.ui.BilingualStrings
 import com.example.ui.BilingualStrings.capsIfEn
 import com.example.ui.BilingualStrings.t
 import com.example.ui.ChartUiState
+import com.example.ui.ImmutableList
+import com.example.ui.ImmutableMap
+import com.example.ui.emptyImmutableList
+import com.example.ui.emptyImmutableMap
 import com.example.ui.theme.LocalJyotishColors
 import com.example.ui.theme.grahaPillPalette
 
@@ -100,7 +105,7 @@ fun SouthIndianChartCard(
     state: ChartUiState,
     activeDrishtiGraha: Graha?,
     overlayTransitsOnChart: Boolean,
-    overlayByRasi: Map<Int, List<PlanetaryPosition>>,
+    overlayByRasi: ImmutableMap<Int, ImmutableList<PlanetaryPosition>>,
     lang: AppLanguage,
     onSelectVarga: (VargaType) -> Unit,
     onToggleDrishti: (Graha) -> Unit,
@@ -136,8 +141,9 @@ fun SouthIndianChartCard(
     val lagnaRasiIndex = state.vargaLagnaRasiIndex
 
     // D1-only Gochara transit overlay (already grouped on Dispatchers.Default)
-    val transitsByRasi: Map<Int, List<PlanetaryPosition>> =
-        if (overlayTransitsOnChart && state.selectedVarga == VargaType.D1) overlayByRasi else emptyMap()
+    val transitsByRasi: ImmutableMap<Int, ImmutableList<PlanetaryPosition>> =
+        if (overlayTransitsOnChart && state.selectedVarga == VargaType.D1) overlayByRasi else emptyImmutableMap()
+    val emptyPosList = remember { emptyImmutableList<PlanetaryPosition>() }
 
     // D1-only Drishti Highlight State
     val activeDrishti = if (state.selectedVarga == VargaType.D1) activeDrishtiGraha else null
@@ -287,11 +293,12 @@ fun SouthIndianChartCard(
                 )
             }
 
-            // Strict 1:1 Square South Indian 4x4 Fixed Clockwise Rasi Grid
+            // Strict 1:1 Square South Indian 4x4 Fixed Clockwise Rasi Grid (GPU hardware-cached layer)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
+                    .graphicsLayer()
                     .clip(RoundedCornerShape(10.dp))
                     .border(1.5.dp, colors.accentGold.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
                     .background(colors.background)
@@ -305,8 +312,8 @@ fun SouthIndianChartCard(
                             key(rasiIdx) {
                                 RasiCell(
                                     rasiIndex = rasiIdx,
-                                    bodies = bodiesByRasi[rasiIdx].orEmpty(),
-                                    transitBodies = transitsByRasi[rasiIdx].orEmpty(),
+                                    bodies = bodiesByRasi[rasiIdx] ?: emptyPosList,
+                                    transitBodies = transitsByRasi[rasiIdx] ?: emptyPosList,
                                     isLagna = rasiIdx == lagnaRasiIndex,
                                     activeDrishti = activeDrishti,
                                     isDrishtiSource = drishtiSourceRasi == rasiIdx,
@@ -325,8 +332,8 @@ fun SouthIndianChartCard(
                         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             RasiCell(
                                 rasiIndex = 10,
-                                bodies = bodiesByRasi[10].orEmpty(),
-                                transitBodies = transitsByRasi[10].orEmpty(),
+                                bodies = bodiesByRasi[10] ?: emptyPosList,
+                                transitBodies = transitsByRasi[10] ?: emptyPosList,
                                 isLagna = 10 == lagnaRasiIndex,
                                 activeDrishti = activeDrishti,
                                 isDrishtiSource = drishtiSourceRasi == 10,
@@ -338,8 +345,8 @@ fun SouthIndianChartCard(
                             )
                             RasiCell(
                                 rasiIndex = 9,
-                                bodies = bodiesByRasi[9].orEmpty(),
-                                transitBodies = transitsByRasi[9].orEmpty(),
+                                bodies = bodiesByRasi[9] ?: emptyPosList,
+                                transitBodies = transitsByRasi[9] ?: emptyPosList,
                                 isLagna = 9 == lagnaRasiIndex,
                                 activeDrishti = activeDrishti,
                                 isDrishtiSource = drishtiSourceRasi == 9,
@@ -472,8 +479,8 @@ fun SouthIndianChartCard(
                         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             RasiCell(
                                 rasiIndex = 3,
-                                bodies = bodiesByRasi[3].orEmpty(),
-                                transitBodies = transitsByRasi[3].orEmpty(),
+                                bodies = bodiesByRasi[3] ?: emptyPosList,
+                                transitBodies = transitsByRasi[3] ?: emptyPosList,
                                 isLagna = 3 == lagnaRasiIndex,
                                 activeDrishti = activeDrishti,
                                 isDrishtiSource = drishtiSourceRasi == 3,
@@ -485,8 +492,8 @@ fun SouthIndianChartCard(
                             )
                             RasiCell(
                                 rasiIndex = 4,
-                                bodies = bodiesByRasi[4].orEmpty(),
-                                transitBodies = transitsByRasi[4].orEmpty(),
+                                bodies = bodiesByRasi[4] ?: emptyPosList,
+                                transitBodies = transitsByRasi[4] ?: emptyPosList,
                                 isLagna = 4 == lagnaRasiIndex,
                                 activeDrishti = activeDrishti,
                                 isDrishtiSource = drishtiSourceRasi == 4,
@@ -506,8 +513,8 @@ fun SouthIndianChartCard(
                             key(rasiIdx) {
                                 RasiCell(
                                     rasiIndex = rasiIdx,
-                                    bodies = bodiesByRasi[rasiIdx].orEmpty(),
-                                    transitBodies = transitsByRasi[rasiIdx].orEmpty(),
+                                    bodies = bodiesByRasi[rasiIdx] ?: emptyPosList,
+                                    transitBodies = transitsByRasi[rasiIdx] ?: emptyPosList,
                                     isLagna = rasiIdx == lagnaRasiIndex,
                                     activeDrishti = activeDrishti,
                                     isDrishtiSource = drishtiSourceRasi == rasiIdx,
@@ -530,8 +537,8 @@ fun SouthIndianChartCard(
 @Composable
 private fun RasiCell(
     rasiIndex: Int,
-    bodies: List<PlanetaryPosition>,
-    transitBodies: List<PlanetaryPosition>,
+    bodies: ImmutableList<PlanetaryPosition>,
+    transitBodies: ImmutableList<PlanetaryPosition>,
     isLagna: Boolean,
     activeDrishti: Graha?,
     isDrishtiSource: Boolean,
@@ -629,7 +636,7 @@ private fun RasiCell(
                     horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                 ) {
-                    bodies.forEach { pos ->
+                    bodies.items.forEach { pos ->
                         key(pos.graha) {
                             val pal = grahaPillPalette(pos.graha, colors.isDark)
                             val isSelectedDrishti = activeDrishti == pos.graha
@@ -670,7 +677,7 @@ private fun RasiCell(
                     horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
-                    transitBodies.forEach { tPos ->
+                    transitBodies.items.forEach { tPos ->
                         key(tPos.graha) {
                             val tCol = Color(tPos.graha.badgeColorHex)
                             val tStrokeCol = tCol.copy(alpha = 0.85f)
