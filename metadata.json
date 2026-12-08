@@ -1,0 +1,6 @@
+{
+  "name": "Thirukanidha Jyotish",
+  "description": "Pure client-side South Indian Vedic Astrology app with VSOP87/Meeus ephemeris, D1-D60 charts, Graha Drishti, Gochara transits, 5-level Vimshottari Dasha, Reverse Time-Machine, and offline PNG/PDF export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

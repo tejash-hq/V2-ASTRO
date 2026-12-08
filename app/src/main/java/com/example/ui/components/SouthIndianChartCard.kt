@@ -1,0 +1,751 @@
+package com.example.ui.components
+
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.astro.AppLanguage
+import com.example.astro.AstroConstants
+import com.example.astro.Graha
+import com.example.astro.PlanetaryPosition
+import com.example.astro.VargaAndDignityEngine
+import com.example.astro.VargaType
+import com.example.export.ExportFormat
+import com.example.ui.BilingualStrings
+import com.example.ui.BilingualStrings.capsIfEn
+import com.example.ui.BilingualStrings.t
+import com.example.ui.ChartUiState
+import com.example.ui.theme.LocalJyotishColors
+import com.example.ui.theme.grahaPillPalette
+
+/**
+ * Pre-allocated Stroke/PathEffect/CornerRadius cache so zero objects are allocated
+ * inside onDraw / drawBehind / drawWithContent during 120 FPS flings.
+ */
+@Immutable
+private data class ChartDrawCache(
+    val cellBorderStroke: Stroke,
+    val lagnaStrokeWidthPx: Float,
+    val drishtiInsetPx: Float,
+    val drishtiCornerRadius: CornerRadius,
+    val drishtiSourceStroke: Stroke,
+    val drishtiTargetStroke: Stroke,
+    val transitCornerRadius: CornerRadius,
+    val transitDashedStroke: Stroke
+)
+
+@Composable
+fun SouthIndianChartCard(
+    state: ChartUiState,
+    activeDrishtiGraha: Graha?,
+    overlayTransitsOnChart: Boolean,
+    overlayByRasi: Map<Int, List<PlanetaryPosition>>,
+    lang: AppLanguage,
+    onSelectVarga: (VargaType) -> Unit,
+    onToggleDrishti: (Graha) -> Unit,
+    onClearDrishti: () -> Unit,
+    onOpenSavedProfiles: () -> Unit,
+    onShareChart: () -> Unit,
+    onRequestExport: (ExportFormat) -> Unit
+) {
+    val colors = LocalJyotishColors.current
+    val density = LocalDensity.current
+    var showVargaMenu by remember { mutableStateOf(false) }
+
+    // Cached draw primitives (zero allocations per frame)
+    val drawCache = remember(density) {
+        with(density) {
+            val drishtiDash = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
+            val transitDash = PathEffect.dashPathEffect(floatArrayOf(5f, 3f), 0f)
+            ChartDrawCache(
+                cellBorderStroke = Stroke(width = 1.dp.toPx()),
+                lagnaStrokeWidthPx = 1.5.dp.toPx(),
+                drishtiInsetPx = 2.dp.toPx(),
+                drishtiCornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                drishtiSourceStroke = Stroke(width = 2.2.dp.toPx()),
+                drishtiTargetStroke = Stroke(width = 2.dp.toPx(), pathEffect = drishtiDash),
+                transitCornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                transitDashedStroke = Stroke(width = 0.9.dp.toPx(), pathEffect = transitDash)
+            )
+        }
+    }
+
+    // Precomputed off main thread on Dispatchers.Default in JyotishViewModel
+    val bodiesByRasi = state.vargaBodiesByRasi
+    val lagnaRasiIndex = state.vargaLagnaRasiIndex
+
+    // D1-only Gochara transit overlay (already grouped on Dispatchers.Default)
+    val transitsByRasi: Map<Int, List<PlanetaryPosition>> =
+        if (overlayTransitsOnChart && state.selectedVarga == VargaType.D1) overlayByRasi else emptyMap()
+
+    // D1-only Drishti Highlight State
+    val activeDrishti = if (state.selectedVarga == VargaType.D1) activeDrishtiGraha else null
+    val drishtiSourceRasi = remember(activeDrishti, state.chart) {
+        activeDrishti?.let { state.chart.byGraha[it]?.rasiIndex }
+    }
+    val drishtiTargetRasis = remember(activeDrishti, drishtiSourceRasi) {
+        if (activeDrishti != null && drishtiSourceRasi != null) {
+            VargaAndDignityEngine.aspectedRasis(activeDrishti, drishtiSourceRasi)
+        } else {
+            emptySet()
+        }
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.card),
+        border = BorderStroke(1.dp, colors.border),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Active Profile Name Banner (Montserrat ExtraBold)
+            if (!state.activeProfileName.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = colors.accentGold.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, colors.accentGold.copy(alpha = 0.48f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = "Active Profile",
+                            tint = colors.accentGold,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = state.activeProfileName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // Chart Header Action Bar: Varga Selector + Saved Charts + Share + PNG + PDF
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = colors.accentIndigo.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, colors.accentIndigo.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .testTag("varga_dropdown")
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showVargaMenu = true }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = state.selectedVarga.title(lang),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Select Divisional Chart",
+                                tint = colors.accentIndigo,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = showVargaMenu,
+                        onDismissRequest = { showVargaMenu = false },
+                        containerColor = colors.card,
+                        modifier = Modifier.height(340.dp)
+                    ) {
+                        VargaType.entries.forEach { v ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = v.title(lang),
+                                        fontWeight = if (v == state.selectedVarga) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (v == state.selectedVarga) colors.accentGold else colors.textPrimary
+                                    )
+                                },
+                                onClick = {
+                                    showVargaMenu = false
+                                    onSelectVarga(v)
+                                }
+                            )
+                        }
+                    }
+                }
+
+                ChartHeaderActionChip(
+                    icon = Icons.Default.Bookmark,
+                    label = t(lang, "Saved", "சேமித்தவை") +
+                        if (state.savedProfiles.isNotEmpty()) " (${state.savedProfiles.size})" else "",
+                    testTag = "saved_charts_button",
+                    onClick = onOpenSavedProfiles
+                )
+
+                ChartHeaderActionChip(
+                    icon = Icons.Default.Share,
+                    label = t(lang, "Share", "பகிர்"),
+                    testTag = "share_chart_button",
+                    onClick = onShareChart
+                )
+
+                ChartHeaderActionChip(
+                    icon = Icons.Default.Image,
+                    label = t(lang, "Export PNG", "PNG"),
+                    testTag = "export_png_button",
+                    isLoading = state.isExporting,
+                    onClick = { onRequestExport(ExportFormat.PNG) }
+                )
+
+                ChartHeaderActionChip(
+                    icon = Icons.Default.PictureAsPdf,
+                    label = t(lang, "Export PDF", "PDF"),
+                    testTag = "export_pdf_button",
+                    isLoading = state.isExporting,
+                    onClick = { onRequestExport(ExportFormat.PDF) }
+                )
+            }
+
+            // Strict 1:1 Square South Indian 4x4 Fixed Clockwise Rasi Grid
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.5.dp, colors.accentGold.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                    .background(colors.background)
+                    .testTag("south_indian_rasi_grid")
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Row 0: Pisces(11), Aries(0), Taurus(1), Gemini(2)
+                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        for (col in 0..3) {
+                            val rasiIdx = AstroConstants.SOUTH_INDIAN_GRID[0][col]
+                            key(rasiIdx) {
+                                RasiCell(
+                                    rasiIndex = rasiIdx,
+                                    bodies = bodiesByRasi[rasiIdx].orEmpty(),
+                                    transitBodies = transitsByRasi[rasiIdx].orEmpty(),
+                                    isLagna = rasiIdx == lagnaRasiIndex,
+                                    activeDrishti = activeDrishti,
+                                    isDrishtiSource = drishtiSourceRasi == rasiIdx,
+                                    isDrishtiTarget = rasiIdx in drishtiTargetRasis,
+                                    drawCache = drawCache,
+                                    lang = lang,
+                                    onTapGraha = onToggleDrishti,
+                                    modifier = Modifier.weight(1f).fillMaxHeight()
+                                )
+                            }
+                        }
+                    }
+
+                    // Middle 2 Rows: Col 0 (Aquarius 10, Capricorn 9) | Center 2x2 Courtyard | Col 3 (Cancer 3, Leo 4)
+                    Row(modifier = Modifier.weight(2f).fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            RasiCell(
+                                rasiIndex = 10,
+                                bodies = bodiesByRasi[10].orEmpty(),
+                                transitBodies = transitsByRasi[10].orEmpty(),
+                                isLagna = 10 == lagnaRasiIndex,
+                                activeDrishti = activeDrishti,
+                                isDrishtiSource = drishtiSourceRasi == 10,
+                                isDrishtiTarget = 10 in drishtiTargetRasis,
+                                drawCache = drawCache,
+                                lang = lang,
+                                onTapGraha = onToggleDrishti,
+                                modifier = Modifier.weight(1f).fillMaxWidth()
+                            )
+                            RasiCell(
+                                rasiIndex = 9,
+                                bodies = bodiesByRasi[9].orEmpty(),
+                                transitBodies = transitsByRasi[9].orEmpty(),
+                                isLagna = 9 == lagnaRasiIndex,
+                                activeDrishti = activeDrishti,
+                                isDrishtiSource = drishtiSourceRasi == 9,
+                                isDrishtiTarget = 9 in drishtiTargetRasis,
+                                drawCache = drawCache,
+                                lang = lang,
+                                onTapGraha = onToggleDrishti,
+                                modifier = Modifier.weight(1f).fillMaxWidth()
+                            )
+                        }
+
+                        // Center 2x2 Courtyard (Zero-Resize Floating Drishti Indicator, pre-formatted text)
+                        Box(
+                            modifier = Modifier
+                                .weight(2f)
+                                .fillMaxHeight()
+                                .background(colors.elevated.copy(alpha = 0.65f))
+                                .border(0.5.dp, colors.border)
+                                .clickable(enabled = activeDrishti != null, onClick = onClearDrishti)
+                                .padding(8.dp)
+                                .testTag("chart_center_courtyard")
+                        ) {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = state.selectedVarga.title(lang),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = colors.accentGold,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.alpha(if (activeDrishti != null) 0f else 1f)
+                                )
+                                Text(
+                                    text = state.courtyardDateTimeText,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = "${state.utcOffsetDisplayText} • ${state.cityName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textSecondary,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = state.courtyardCoordsText,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = colors.textSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = if (lang == AppLanguage.TA) state.ayanamsa.taShort else state.ayanamsa.enShort,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.accentIndigo,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (state.selectedVarga == VargaType.D1 && activeDrishti == null) {
+                                    Text(
+                                        text = t(lang, "Tap a Graha for Drishti", "பார்வைக்கு கிரகத்தைத் தொடவும்"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.textSecondary.copy(alpha = 0.72f),
+                                        fontSize = 9.sp,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = activeDrishti != null,
+                                enter = fadeIn(),
+                                exit = fadeOut(),
+                                modifier = Modifier.align(Alignment.TopCenter)
+                            ) {
+                                activeDrishti?.let { g ->
+                                    val pillPal = grahaPillPalette(g, colors.isDark)
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = colors.card,
+                                        border = BorderStroke(1.2.dp, pillPal.border),
+                                        shadowElevation = 3.dp,
+                                        modifier = Modifier
+                                            .testTag("drishti_clear_pill")
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .clickable(onClick = onClearDrishti)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = "${g.displayName(lang)} ${t(lang, "Drishti", "பார்வை")}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = pillPal.content,
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = "|",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.border
+                                            )
+                                            Text(
+                                                text = t(lang, "Clear", "நீக்கு"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colors.textSecondary
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Clear Drishti",
+                                                tint = colors.textSecondary,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Right Column (Cancer 3 on top, Leo 4 on bottom)
+                        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            RasiCell(
+                                rasiIndex = 3,
+                                bodies = bodiesByRasi[3].orEmpty(),
+                                transitBodies = transitsByRasi[3].orEmpty(),
+                                isLagna = 3 == lagnaRasiIndex,
+                                activeDrishti = activeDrishti,
+                                isDrishtiSource = drishtiSourceRasi == 3,
+                                isDrishtiTarget = 3 in drishtiTargetRasis,
+                                drawCache = drawCache,
+                                lang = lang,
+                                onTapGraha = onToggleDrishti,
+                                modifier = Modifier.weight(1f).fillMaxWidth()
+                            )
+                            RasiCell(
+                                rasiIndex = 4,
+                                bodies = bodiesByRasi[4].orEmpty(),
+                                transitBodies = transitsByRasi[4].orEmpty(),
+                                isLagna = 4 == lagnaRasiIndex,
+                                activeDrishti = activeDrishti,
+                                isDrishtiSource = drishtiSourceRasi == 4,
+                                isDrishtiTarget = 4 in drishtiTargetRasis,
+                                drawCache = drawCache,
+                                lang = lang,
+                                onTapGraha = onToggleDrishti,
+                                modifier = Modifier.weight(1f).fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    // Row 3 (Bottom L->R): Sagittarius(8), Scorpio(7), Libra(6), Virgo(5)
+                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        for (col in 0..3) {
+                            val rasiIdx = AstroConstants.SOUTH_INDIAN_GRID[3][col]
+                            key(rasiIdx) {
+                                RasiCell(
+                                    rasiIndex = rasiIdx,
+                                    bodies = bodiesByRasi[rasiIdx].orEmpty(),
+                                    transitBodies = transitsByRasi[rasiIdx].orEmpty(),
+                                    isLagna = rasiIdx == lagnaRasiIndex,
+                                    activeDrishti = activeDrishti,
+                                    isDrishtiSource = drishtiSourceRasi == rasiIdx,
+                                    isDrishtiTarget = rasiIdx in drishtiTargetRasis,
+                                    drawCache = drawCache,
+                                    lang = lang,
+                                    onTapGraha = onToggleDrishti,
+                                    modifier = Modifier.weight(1f).fillMaxHeight()
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RasiCell(
+    rasiIndex: Int,
+    bodies: List<PlanetaryPosition>,
+    transitBodies: List<PlanetaryPosition>,
+    isLagna: Boolean,
+    activeDrishti: Graha?,
+    isDrishtiSource: Boolean,
+    isDrishtiTarget: Boolean,
+    drawCache: ChartDrawCache,
+    lang: AppLanguage,
+    onTapGraha: (Graha) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalJyotishColors.current
+    val drishtiColor = activeDrishti?.let { Color(it.badgeColorHex) } ?: colors.accentGold
+    val isDimmed = activeDrishti != null && !isDrishtiSource && !isDrishtiTarget
+
+    val cellBg = when {
+        isDrishtiSource -> drishtiColor.copy(alpha = if (colors.isDark) 0.16f else 0.12f)
+        isDrishtiTarget -> drishtiColor.copy(alpha = if (colors.isDark) 0.11f else 0.08f)
+        else -> colors.card
+    }
+
+    Box(
+        modifier = modifier
+            .background(cellBg)
+            .alpha(if (isDimmed) 0.7f else 1f)
+            .drawBehind {
+                drawRect(
+                    color = colors.border,
+                    style = drawCache.cellBorderStroke
+                )
+                if (isLagna) {
+                    val d1 = size.minDimension * 0.22f
+                    val d2 = size.minDimension * 0.34f
+                    drawLine(colors.lagnaStroke, Offset(0f, d1), Offset(d1, 0f), strokeWidth = drawCache.lagnaStrokeWidthPx)
+                    drawLine(colors.lagnaStroke, Offset(0f, d2), Offset(d2, 0f), strokeWidth = drawCache.lagnaStrokeWidthPx)
+                }
+            }
+            .drawWithContent {
+                drawContent()
+                if (isDrishtiSource || isDrishtiTarget) {
+                    val inset = drawCache.drishtiInsetPx
+                    drawRoundRect(
+                        color = drishtiColor,
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - inset * 2f, size.height - inset * 2f),
+                        cornerRadius = drawCache.drishtiCornerRadius,
+                        style = if (isDrishtiSource) drawCache.drishtiSourceStroke else drawCache.drishtiTargetStroke
+                    )
+                }
+            }
+            .padding(3.dp)
+    ) {
+        Text(
+            text = capsIfEn(lang, AstroConstants.RASIS[rasiIndex].shortName(lang)),
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontSize = 8.sp,
+                lineHeight = 9.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = if (lang == AppLanguage.EN) 0.7.sp else 0.sp
+            ),
+            color = colors.textSecondary.copy(alpha = 0.82f),
+            modifier = Modifier.align(Alignment.TopEnd)
+        )
+
+        val count = bodies.size
+        val fontSize = when {
+            count <= 1 -> 12.sp
+            count == 2 -> 10.5.sp
+            count <= 4 -> 9.sp
+            else -> 8.sp
+        }
+        val hPad = when {
+            count <= 1 -> 7.dp
+            count == 2 -> 5.dp
+            else -> 3.5.dp
+        }
+        val vPad = when {
+            count <= 1 -> 4.dp
+            count == 2 -> 2.5.dp
+            else -> 1.5.dp
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 10.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
+                ) {
+                    bodies.forEach { pos ->
+                        key(pos.graha) {
+                            val pal = grahaPillPalette(pos.graha, colors.isDark)
+                            val isSelectedDrishti = activeDrishti == pos.graha
+                            val label = pos.graha.shortLabel(lang) +
+                                if (pos.isRetrograde) BilingualStrings.retroShort(lang) else ""
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(if (isSelectedDrishti) Color(pos.graha.badgeColorHex) else pal.container)
+                                    .border(
+                                        width = if (isSelectedDrishti) 1.2.dp else 0.8.dp,
+                                        color = pal.border,
+                                        shape = RoundedCornerShape(5.dp)
+                                    )
+                                    .clickable(enabled = pos.graha.isPhysicalDrishti) {
+                                        onTapGraha(pos.graha)
+                                    }
+                                    .padding(horizontal = hPad, vertical = vPad)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = fontSize,
+                                        lineHeight = (fontSize.value + 1.5f).sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = if (isSelectedDrishti) Color.White else pal.content,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (transitBodies.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    transitBodies.forEach { tPos ->
+                        key(tPos.graha) {
+                            val tCol = Color(tPos.graha.badgeColorHex)
+                            val tStrokeCol = tCol.copy(alpha = 0.85f)
+                            Box(
+                                modifier = Modifier
+                                    .drawBehind {
+                                        drawRoundRect(
+                                            color = tStrokeCol,
+                                            cornerRadius = drawCache.transitCornerRadius,
+                                            style = drawCache.transitDashedStroke
+                                        )
+                                    }
+                                    .padding(horizontal = 3.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = tPos.graha.transitLabel(lang),
+                                    fontSize = 7.sp,
+                                    lineHeight = 8.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = tCol,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChartHeaderActionChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    testTag: String,
+    isLoading: Boolean = false,
+    onClick: () -> Unit
+) {
+    val colors = LocalJyotishColors.current
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = colors.elevated,
+        border = BorderStroke(1.dp, colors.border),
+        modifier = Modifier
+            .testTag(testTag)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = !isLoading, onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = colors.accentGold
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = colors.accentGold,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.textPrimary,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
+    }
+}
