@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -563,11 +564,26 @@ private fun PoruthamPersonInputCard(
                                 DropdownMenuItem(
                                     text = {
                                         Column {
-                                            Text(
-                                                text = prof.name,
-                                                fontWeight = FontWeight.Bold,
-                                                color = colors.textPrimary
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                if (prof.isPinned) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Star,
+                                                        contentDescription = t(lang, "Pinned favorite", "பிடித்தவை"),
+                                                        tint = Color(0xFFF59E0B),
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                }
+                                                Text(
+                                                    text = prof.name,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = colors.textPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                             Text(
                                                 text = "%02d/%02d/%04d %02d:%02d • %s".format(
                                                     prof.dateTime.day,

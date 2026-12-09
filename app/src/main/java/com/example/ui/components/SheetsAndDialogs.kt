@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,7 +74,9 @@ import com.example.export.GeneratedExportFile
 import com.example.ui.BilingualStrings.caps
 import com.example.ui.BilingualStrings.t
 import com.example.ui.ImmutableList
+import com.example.ui.ImmutableMap
 import com.example.ui.theme.LocalJyotishColors
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -252,11 +256,13 @@ private fun CityRowItem(
 @Composable
 fun SavedProfilesBottomSheet(
     savedProfiles: ImmutableList<SavedProfile>,
+    profileSearchMeta: ImmutableMap<String, String>,
     activeProfileId: String?,
     activeProfileName: String?,
     lang: AppLanguage,
     onSaveProfile: (String, String) -> Unit,
     onLoadProfile: (SavedProfile) -> Unit,
+    onTogglePinProfile: (String) -> Unit,
     onRenameOrUpdate: (String, String, String, Boolean) -> Unit,
     onDeleteProfile: (String) -> Unit,
     onBackupProfilesToUri: (Uri) -> Unit,
@@ -267,7 +273,26 @@ fun SavedProfilesBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var newName by remember { mutableStateOf(activeProfileName ?: "") }
     var newNotes by remember { mutableStateOf("") }
+    var searchQuery by remember { mutableStateOf("") }
     var editingProfile by remember { mutableStateOf<SavedProfile?>(null) }
+
+    val filteredProfiles = remember(savedProfiles, profileSearchMeta, searchQuery) {
+        val q = searchQuery.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) {
+            savedProfiles.items
+        } else {
+            val tokens = q.split(Regex("\\s+")).filter { it.isNotEmpty() }
+            savedProfiles.items.filter { profile ->
+                val dt = profile.dateTime
+                val dobSlash = "%02d/%02d/%04d".format(Locale.US, dt.day, dt.month, dt.year)
+                val dobDash = "%04d-%02d-%02d".format(Locale.US, dt.year, dt.month, dt.day)
+                val meta = profileSearchMeta.map[profile.id] ?: ""
+                val haystack = "${profile.name} ${profile.notes} ${profile.cityName} $dobSlash $dobDash $meta"
+                    .lowercase(Locale.ROOT)
+                tokens.all { tok -> haystack.contains(tok) }
+            }
+        }
+    }
 
     val backupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -441,75 +466,183 @@ fun SavedProfilesBottomSheet(
                     modifier = Modifier.padding(vertical = 16.dp)
                 )
             } else {
-                LazyColumn(
+                // Compact Instant Search Bar (Name, Notes, City, DOB, Rasi/Lagna)
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = {
+                        Text(
+                            text = t(
+                                lang,
+                                "Search name, city, DOB, Rasi, Lagna…",
+                                "பெயர், ஊர், தேதி, ராசி, லக்னம் தேடு…"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = colors.accentGold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.testTag("saved_profiles_search_clear")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = t(lang, "Clear search", "தேடலை அழி"),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accentGold,
+                        unfocusedBorderColor = colors.border,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(280.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(savedProfiles.items, key = { it.id }) { profile ->
-                        val isActive = activeProfileId == profile.id
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isActive) colors.accentGold.copy(alpha = 0.14f) else colors.elevated,
-                            border = BorderStroke(1.dp, if (isActive) colors.accentGold else colors.border),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
+                        .testTag("saved_profiles_search_input")
+                )
+
+                if (filteredProfiles.isEmpty()) {
+                    Text(
+                        text = t(
+                            lang,
+                            "No saved profiles match \"$searchQuery\".",
+                            "\"$searchQuery\" உடன் பொருந்தும் ஜாதகங்கள் இல்லை."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(260.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(filteredProfiles, key = { it.id }) { profile ->
+                            val isActive = activeProfileId == profile.id
+                            val pinGold = Color(0xFFF59E0B)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = when {
+                                    isActive -> colors.accentGold.copy(alpha = 0.14f)
+                                    profile.isPinned -> pinGold.copy(alpha = if (colors.isDark) 0.10f else 0.08f)
+                                    else -> colors.elevated
+                                },
+                                border = BorderStroke(
+                                    width = if (isActive || profile.isPinned) 1.1.dp else 1.dp,
+                                    color = when {
+                                        isActive -> colors.accentGold
+                                        profile.isPinned -> pinGold.copy(alpha = 0.65f)
+                                        else -> colors.border
+                                    }
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
-                                        onLoadProfile(profile)
-                                        onDismiss()
-                                    }
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                    .testTag("saved_profile_row_${profile.id}")
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = profile.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "%02d/%02d/%04d %02d:%02d • %s".format(
-                                            profile.dateTime.day, profile.dateTime.month, profile.dateTime.year,
-                                            profile.dateTime.hour, profile.dateTime.minute,
-                                            profile.cityName
-                                        ),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                        color = colors.textSecondary
-                                    )
-                                    if (profile.notes.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            onLoadProfile(profile)
+                                            onDismiss()
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    // 1-Tap Star / Pin Favorite Button
+                                    IconButton(
+                                        onClick = { onTogglePinProfile(profile.id) },
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .testTag("pin_profile_${profile.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (profile.isPinned) Icons.Default.Star else Icons.Default.StarOutline,
+                                            contentDescription = if (profile.isPinned) {
+                                                t(lang, "Unpin favorite", "பிடித்ததை நீக்கு")
+                                            } else {
+                                                t(lang, "Pin favorite to top", "மேலே பின் செய்")
+                                            },
+                                            tint = if (profile.isPinned) pinGold else colors.textSecondary.copy(alpha = 0.65f),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(horizontal = 4.dp)
+                                    ) {
                                         Text(
-                                            text = profile.notes,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colors.accentIndigo,
+                                            text = profile.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.textPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                    }
-                                }
-                                Row {
-                                    IconButton(onClick = { editingProfile = profile }) {
-                                        Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = "Rename or update profile",
-                                            tint = colors.accentIndigo,
-                                            modifier = Modifier.size(18.dp)
+                                        Text(
+                                            text = "%02d/%02d/%04d %02d:%02d • %s".format(
+                                                profile.dateTime.day, profile.dateTime.month, profile.dateTime.year,
+                                                profile.dateTime.hour, profile.dateTime.minute,
+                                                profile.cityName
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                            color = colors.textSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
+                                        if (profile.notes.isNotBlank()) {
+                                            Text(
+                                                text = profile.notes,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.accentIndigo,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
-                                    IconButton(onClick = { onDeleteProfile(profile.id) }) {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = "Delete profile",
-                                            tint = Color(0xFFEF4444),
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = { editingProfile = profile },
+                                            modifier = Modifier.size(38.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Edit,
+                                                contentDescription = "Rename or update profile",
+                                                tint = colors.accentIndigo,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onDeleteProfile(profile.id) },
+                                            modifier = Modifier.size(38.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = "Delete profile",
+                                                tint = Color(0xFFEF4444),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

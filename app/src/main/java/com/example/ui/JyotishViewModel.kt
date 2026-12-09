@@ -32,14 +32,19 @@ import com.example.astro.ReverseTimeMachineEngine
 import com.example.astro.TimeMachineMatch
 import com.example.astro.TransitCardData
 import com.example.astro.VargaAndDignityEngine
+import com.example.astro.AstroConstants
 import com.example.astro.VargaType
 import com.example.astro.VimshottariDashaEngine
 import com.example.astro.VimshottariTree
 import com.example.data.CityLocation
+import com.example.data.ComputedStudyChartCard
 import com.example.data.LocalDateTimeParts
 import com.example.data.LocationAndTimezoneService
 import com.example.data.ProfileRepository
 import com.example.data.SavedProfile
+import com.example.data.StudyCategory
+import com.example.data.StudyChartRecord
+import com.example.data.StudyChartsRepository
 import com.example.data.ThemePalette
 import com.example.data.ThemePreference
 import com.example.export.ExportEngine
@@ -115,7 +120,9 @@ data class ChartUiState(
     val vargaLagnaRasiIndex: Int,
     val activeProfileId: String? = null,
     val activeProfileName: String? = null,
+    val activeStudyChart: StudyChartRecord? = null,
     val savedProfiles: ImmutableList<SavedProfile> = emptyImmutableList(),
+    val savedProfileSearchMetadata: ImmutableMap<String, String> = emptyImmutableMap(),
     val isExporting: Boolean = false,
     val pendingExportFile: GeneratedExportFile? = null,
     val snackbarMessage: String? = null
@@ -267,6 +274,18 @@ data class PanchangamUiState(
     val snapshot: PanchangamSnapshot? = null
 )
 
+@Immutable
+data class StudyChartsUiState(
+    val isComputing: Boolean = false,
+    val hasComputed: Boolean = false,
+    val allCards: ImmutableList<ComputedStudyChartCard> = emptyImmutableList(),
+    val filteredCards: ImmutableList<ComputedStudyChartCard> = emptyImmutableList(),
+    val searchQuery: String = "",
+    val selectedCategory: StudyCategory? = null,
+    val selectedLagnaRasiIndex: Int? = null,
+    val computedKey: Pair<AyanamsaType, NodeType>? = null
+)
+
 class JyotishViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = ProfileRepository(application.applicationContext)
@@ -279,6 +298,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
     private var timeMachineJob: Job? = null
     private var poruthamJob: Job? = null
     private var panchangamJob: Job? = null
+    private var studyChartsJob: Job? = null
+    private var savedProfileMetaJob: Job? = null
 
     private val _appearanceState: MutableStateFlow<AppearanceUiState>
     val appearanceState: StateFlow<AppearanceUiState>
@@ -313,6 +334,9 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
 
     private val _panchangamState: MutableStateFlow<PanchangamUiState>
     val panchangamState: StateFlow<PanchangamUiState>
+
+    private val _studyChartsState = MutableStateFlow(StudyChartsUiState())
+    val studyChartsState: StateFlow<StudyChartsUiState> = _studyChartsState.asStateFlow()
 
     init {
         val savedTheme = repository.loadThemePreference()
@@ -433,6 +457,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
             val savedProfiles = repository.loadProfiles()
             if (savedProfiles.isNotEmpty()) {
                 _chartState.update { it.copy(savedProfiles = savedProfiles.toImmutableList()) }
+                refreshSavedProfileSearchMetadataAsync(savedProfiles)
                 if (_panchangamState.value.hasComputed) {
                     recomputePanchangamAsync()
                 }
@@ -452,6 +477,14 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         if (mode == AppMode.PANCHANGAM && !_panchangamState.value.hasComputed && !_panchangamState.value.isComputing) {
             recomputePanchangamAsync()
         }
+        if (mode == AppMode.STUDY_CHARTS) {
+            val cState = _chartState.value
+            val key = cState.ayanamsa to cState.nodeType
+            val sState = _studyChartsState.value
+            if ((!sState.hasComputed || sState.computedKey != key) && !sState.isComputing) {
+                recomputeStudyChartsAsync()
+            }
+        }
     }
 
     fun setAyanamsa(type: AyanamsaType) {
@@ -459,12 +492,14 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         recomputeBirthChartAndDashaAsync(resetVargaAndDrishti = false)
         if (_poruthamState.value.hasComputed) recomputePoruthamAsync()
         if (_panchangamState.value.hasComputed) recomputePanchangamAsync()
+        if (_studyChartsState.value.hasComputed) recomputeStudyChartsAsync()
     }
 
     fun setNodeType(type: NodeType) {
         _chartState.update { it.copy(nodeType = type) }
         recomputeBirthChartAndDashaAsync(resetVargaAndDrishti = false)
         if (_poruthamState.value.hasComputed) recomputePoruthamAsync()
+        if (_studyChartsState.value.hasComputed) recomputeStudyChartsAsync()
     }
 
     fun toggleTheme(currentlyDark: Boolean) {
@@ -512,7 +547,13 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
     fun setNowInActiveTimezone() {
         val tz = _chartState.value.ianaTimezone
         val nowParts = LocationAndTimezoneService.nowInTimezone(tz)
-        _chartState.update { it.copy(activeProfileId = null, activeProfileName = null) }
+        _chartState.update {
+            it.copy(
+                activeProfileId = null,
+                activeProfileName = null,
+                activeStudyChart = null
+            )
+        }
         applyDateTimeChange(nowParts)
     }
 
@@ -534,7 +575,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 courtyardDateTimeText = formatCourtyardDateTime(nextDt),
                 utcOffsetMinutes = nextOffset,
                 utcOffsetDisplayText = LocationAndTimezoneService.formatUtcOffset(nextOffset),
-                zoneAbbreviation = resolved?.zoneAbbreviation ?: it.zoneAbbreviation
+                zoneAbbreviation = resolved?.zoneAbbreviation ?: it.zoneAbbreviation,
+                activeStudyChart = null
             )
         }
         resetDashaExpansionState(clearInputField = false)
@@ -579,7 +621,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 zoneAbbreviation = resolved.zoneAbbreviation,
                 isTimezoneManualOverride = false,
                 citySearchQuery = "",
-                citySearchResults = LocationAndTimezoneService.ALL_PRESETS.toImmutableList()
+                citySearchResults = LocationAndTimezoneService.ALL_PRESETS.toImmutableList(),
+                activeStudyChart = null
             )
         }
         recomputeBirthChartAndDashaAsync(resetVargaAndDrishti = true)
@@ -604,7 +647,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 utcOffsetDisplayText = LocationAndTimezoneService.formatUtcOffset(immediateResolved.offsetMinutes),
                 zoneAbbreviation = immediateResolved.zoneAbbreviation,
                 isTimezoneManualOverride = false,
-                isResolvingCoordTz = true
+                isResolvingCoordTz = true,
+                activeStudyChart = null
             )
         }
         recomputeBirthChartAndDashaAsync(resetVargaAndDrishti = true)
@@ -635,7 +679,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 utcOffsetMinutes = offsetMinutes,
                 utcOffsetDisplayText = LocationAndTimezoneService.formatUtcOffset(offsetMinutes),
                 isTimezoneManualOverride = true,
-                zoneAbbreviation = "Manual"
+                zoneAbbreviation = "Manual",
+                activeStudyChart = null
             )
         }
         recomputeBirthChartAndDashaAsync(resetVargaAndDrishti = true)
@@ -649,7 +694,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 utcOffsetMinutes = resolved.offsetMinutes,
                 utcOffsetDisplayText = LocationAndTimezoneService.formatUtcOffset(resolved.offsetMinutes),
                 zoneAbbreviation = resolved.zoneAbbreviation,
-                isTimezoneManualOverride = false
+                isTimezoneManualOverride = false,
+                activeStudyChart = null
             )
         }
         recomputeBirthChartAndDashaAsync(resetVargaAndDrishti = true)
@@ -1037,6 +1083,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         if (cleanName.isBlank()) return
         val cur = _chartState.value
         val lang = _appearanceState.value.language
+        val existingPinned = overwriteId?.let { id -> cur.savedProfiles.items.firstOrNull { it.id == id }?.isPinned } ?: false
         val profile = SavedProfile(
             id = overwriteId ?: UUID.randomUUID().toString(),
             name = cleanName,
@@ -1049,10 +1096,12 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
             longitude = cur.longitude,
             ayanamsa = cur.ayanamsa,
             nodeType = cur.nodeType,
-            updatedAtMillis = System.currentTimeMillis()
+            updatedAtMillis = System.currentTimeMillis(),
+            isPinned = existingPinned
         )
-        val updated = (cur.savedProfiles.items.filterNot { it.id == profile.id } + profile)
-            .sortedByDescending { it.updatedAtMillis }
+        val updated = ProfileRepository.sortProfiles(
+            cur.savedProfiles.items.filterNot { it.id == profile.id } + profile
+        )
         _chartState.update {
             it.copy(
                 savedProfiles = updated.toImmutableList(),
@@ -1064,6 +1113,22 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                     "\"${profile.name}\" சேமிக்கப்பட்டது"
                 )
             )
+        }
+        refreshSavedProfileSearchMetadataAsync(updated)
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveProfiles(updated)
+        }
+    }
+
+    fun togglePinSavedProfile(profileId: String) {
+        val cur = _chartState.value
+        val existing = cur.savedProfiles.items.firstOrNull { it.id == profileId } ?: return
+        val toggled = existing.copy(isPinned = !existing.isPinned)
+        val updated = ProfileRepository.sortProfiles(
+            cur.savedProfiles.items.map { if (it.id == profileId) toggled else it }
+        )
+        _chartState.update {
+            it.copy(savedProfiles = updated.toImmutableList())
         }
         viewModelScope.launch(Dispatchers.IO) {
             repository.saveProfiles(updated)
@@ -1098,7 +1163,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 ayanamsa = profile.ayanamsa,
                 nodeType = profile.nodeType,
                 activeProfileId = profile.id,
-                activeProfileName = profile.name
+                activeProfileName = profile.name,
+                activeStudyChart = null
             )
         }
         resetDashaExpansionState(clearInputField = true)
@@ -1131,14 +1197,16 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 updatedAtMillis = System.currentTimeMillis()
             )
         }
-        val list = cur.savedProfiles.items.map { if (it.id == profileId) updatedProfile else it }
-            .sortedByDescending { it.updatedAtMillis }
+        val list = ProfileRepository.sortProfiles(
+            cur.savedProfiles.items.map { if (it.id == profileId) updatedProfile else it }
+        )
         _chartState.update {
             it.copy(
                 savedProfiles = list.toImmutableList(),
                 activeProfileName = if (it.activeProfileId == profileId) updatedProfile.name else it.activeProfileName
             )
         }
+        refreshSavedProfileSearchMetadataAsync(list)
         viewModelScope.launch(Dispatchers.IO) {
             repository.saveProfiles(list)
         }
@@ -1154,8 +1222,45 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 activeProfileName = if (it.activeProfileId == profileId) null else it.activeProfileName
             )
         }
+        refreshSavedProfileSearchMetadataAsync(list)
         viewModelScope.launch(Dispatchers.IO) {
             repository.saveProfiles(list)
+        }
+    }
+
+    private fun refreshSavedProfileSearchMetadataAsync(profiles: List<SavedProfile>) {
+        savedProfileMetaJob?.cancel()
+        if (profiles.isEmpty()) {
+            _chartState.update { it.copy(savedProfileSearchMetadata = emptyImmutableMap()) }
+            return
+        }
+        savedProfileMetaJob = viewModelScope.launch {
+            val metadata = withContext(Dispatchers.Default) {
+                val out = HashMap<String, String>(profiles.size)
+                for (p in profiles) {
+                    val epochMs = LocationAndTimezoneService.localToEpochMillis(p.dateTime, p.utcOffsetMinutes)
+                    val calc = EphemerisEngine.calculateChart(
+                        epochMillis = epochMs,
+                        latDeg = p.latitude,
+                        lonDeg = p.longitude,
+                        ayanamsaType = p.ayanamsa,
+                        nodeType = p.nodeType
+                    )
+                    val lagna = AstroConstants.RASIS[calc.lagna.rasiIndex]
+                    val moon = AstroConstants.RASIS[calc.moon.rasiIndex]
+                    val nak = calc.moon.nakshatra
+                    out[p.id] = buildString {
+                        append(lagna.enName).append(' ')
+                        append(lagna.taName).append(' ')
+                        append(moon.enName).append(' ')
+                        append(moon.taName).append(' ')
+                        append(nak.enName).append(' ')
+                        append(nak.taName)
+                    }.lowercase(Locale.ROOT)
+                }
+                out.toImmutableMap()
+            }
+            _chartState.update { it.copy(savedProfileSearchMetadata = metadata) }
         }
     }
 
@@ -1244,6 +1349,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                             snackbarMessage = msg
                         )
                     }
+                    refreshSavedProfileSearchMetadataAsync(merge.merged)
                 },
                 onFailure = { err ->
                     _chartState.update {
@@ -1291,7 +1397,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 ayanamsa = parsed.ayanamsa,
                 nodeType = parsed.nodeType,
                 activeProfileId = null,
-                activeProfileName = parsed.name
+                activeProfileName = parsed.name,
+                activeStudyChart = null
             )
         }
         resetDashaExpansionState(clearInputField = true)
@@ -1491,7 +1598,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 zoneAbbreviation = exactResolved.zoneAbbreviation,
                 isTimezoneManualOverride = false,
                 activeProfileId = null,
-                activeProfileName = null
+                activeProfileName = null,
+                activeStudyChart = null
             )
         }
         resetDashaExpansionState(clearInputField = true)
@@ -1764,6 +1872,154 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
         }
+    }
+
+    // ---- Drawer Screen #5: Study Charts (36 Verified Rodden AA — Strictly LMT + Dispatchers.Default) ----
+
+    fun updateStudySearchQuery(query: String) {
+        _studyChartsState.update { cur ->
+            cur.copy(
+                searchQuery = query,
+                filteredCards = filterStudyCards(
+                    cards = cur.allCards.items,
+                    query = query,
+                    category = cur.selectedCategory,
+                    lagnaRasiIndex = cur.selectedLagnaRasiIndex
+                )
+            )
+        }
+    }
+
+    fun selectStudyCategory(category: StudyCategory?) {
+        _studyChartsState.update { cur ->
+            cur.copy(
+                selectedCategory = category,
+                filteredCards = filterStudyCards(
+                    cards = cur.allCards.items,
+                    query = cur.searchQuery,
+                    category = category,
+                    lagnaRasiIndex = cur.selectedLagnaRasiIndex
+                )
+            )
+        }
+    }
+
+    fun selectStudyLagnaFilter(rasiIndex: Int?) {
+        _studyChartsState.update { cur ->
+            cur.copy(
+                selectedLagnaRasiIndex = rasiIndex,
+                filteredCards = filterStudyCards(
+                    cards = cur.allCards.items,
+                    query = cur.searchQuery,
+                    category = cur.selectedCategory,
+                    lagnaRasiIndex = rasiIndex
+                )
+            )
+        }
+    }
+
+    fun clearStudyFilters() {
+        _studyChartsState.update { cur ->
+            cur.copy(
+                searchQuery = "",
+                selectedCategory = null,
+                selectedLagnaRasiIndex = null,
+                filteredCards = cur.allCards
+            )
+        }
+    }
+
+    fun loadStudyChartIntoMode1(record: StudyChartRecord) {
+        val dt = record.toLocalDateTimeParts()
+        val lockedOffset = record.exactUtcOffsetMinutes
+        _drishtiState.value = null
+        _dashaSpotlightState.value = DashaSpotlightUiState()
+        _appModeState.value = AppMode.BIRTH_CHART
+        _chartState.update {
+            it.copy(
+                dateTime = dt,
+                dateDisplayText = formatDateDisplay(dt),
+                timeDisplayText = formatTimeDisplay(dt),
+                ageBadgeEn = AgeFormatter.formatAgeBadge(dt, AppLanguage.EN),
+                ageBadgeTa = AgeFormatter.formatAgeBadge(dt, AppLanguage.TA),
+                courtyardDateTimeText = formatCourtyardDateTime(dt),
+                courtyardCoordsText = formatCoordsDisplay(record.lat, record.lon),
+                cityName = record.city,
+                latitude = record.lat,
+                longitude = record.lon,
+                latitudeText = "%.4f".format(Locale.US, record.lat),
+                longitudeText = "%.4f".format(Locale.US, record.lon),
+                ianaTimezone = record.ianaTimezone,
+                utcOffsetMinutes = lockedOffset,
+                utcOffsetDisplayText = LocationAndTimezoneService.formatUtcOffset(lockedOffset),
+                zoneAbbreviation = record.offsetLabel,
+                isTimezoneManualOverride = true,
+                activeProfileId = null,
+                activeProfileName = null,
+                activeStudyChart = record
+            )
+        }
+        resetDashaExpansionState(clearInputField = true)
+        recomputeBirthChartAndDashaAsync(resetVargaAndDrishti = true)
+    }
+
+    private fun recomputeStudyChartsAsync() {
+        studyChartsJob?.cancel()
+        val cState = _chartState.value
+        val ayan = cState.ayanamsa
+        val node = cState.nodeType
+        val key = ayan to node
+
+        studyChartsJob = viewModelScope.launch {
+            _studyChartsState.update { it.copy(isComputing = true) }
+            val computed = withContext(Dispatchers.Default) {
+                StudyChartsRepository.computeAllCards(ayan, node).toImmutableList()
+            }
+            _studyChartsState.update { cur ->
+                cur.copy(
+                    isComputing = false,
+                    hasComputed = true,
+                    allCards = computed,
+                    filteredCards = filterStudyCards(
+                        cards = computed.items,
+                        query = cur.searchQuery,
+                        category = cur.selectedCategory,
+                        lagnaRasiIndex = cur.selectedLagnaRasiIndex
+                    ),
+                    computedKey = key
+                )
+            }
+        }
+    }
+
+    private fun filterStudyCards(
+        cards: List<ComputedStudyChartCard>,
+        query: String,
+        category: StudyCategory?,
+        lagnaRasiIndex: Int?
+    ): ImmutableList<ComputedStudyChartCard> {
+        val q = query.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty() && category == null && lagnaRasiIndex == null) {
+            return cards.toImmutableList()
+        }
+        val tokens = if (q.isEmpty()) emptyList() else q.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val filtered = ArrayList<ComputedStudyChartCard>(cards.size)
+        for (card in cards) {
+            if (category != null && card.record.category != category) continue
+            if (lagnaRasiIndex != null && card.lagnaRasiIndex != lagnaRasiIndex) continue
+            if (tokens.isNotEmpty()) {
+                var allMatch = true
+                for (tok in tokens) {
+                    if (!card.searchIndexLower.contains(tok)) {
+                        allMatch = false
+                        break
+                    }
+                }
+                if (!allMatch) continue
+            }
+            filtered.add(card)
+        }
+        return filtered.toImmutableList()
     }
 
     // ---- Native PNG & 2-Page A4 PDF Export (Off-Main-Thread Default/IO) ----

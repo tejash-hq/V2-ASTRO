@@ -11,6 +11,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -49,6 +51,7 @@ import com.example.astro.AppMode
 import com.example.export.ExportFormat
 import com.example.ui.AppearanceUiState
 import com.example.ui.JyotishViewModel
+import com.example.ui.components.ActiveStudyChartBanner
 import com.example.ui.components.BirthInputsCard
 import com.example.ui.components.CitySearchBottomSheet
 import com.example.ui.components.DashaFlatRowItem
@@ -70,6 +73,10 @@ import com.example.ui.components.PoruthamSummaryAndSignaturesCard
 import com.example.ui.components.PoruthamTimelineAndSandhiCard
 import com.example.ui.components.SavedProfilesBottomSheet
 import com.example.ui.components.SouthIndianChartCard
+import com.example.ui.components.StudyChartItemCard
+import com.example.ui.components.StudyChartsEmptyResultCard
+import com.example.ui.components.StudyChartsFilterHeaderCard
+import com.example.ui.components.StudyChartsLoadingCard
 import com.example.ui.components.TimeMachineControlsCard
 import com.example.ui.components.TimeMachineMatchRowItem
 import com.example.ui.components.TimeMachineResultsHeaderCard
@@ -131,6 +138,7 @@ private fun ThirukanidhaAppRoot(
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
+    val studyChartsListState = rememberLazyListState()
 
     var cityPickerTarget by remember { mutableStateOf<CityPickerTarget?>(null) }
     var showProfilesSheet by remember { mutableStateOf(false) }
@@ -235,6 +243,13 @@ private fun ThirukanidhaAppRoot(
                                     CityPickerTarget.PORUTHAM_GROOM
                                 }
                             }
+                        )
+                    }
+                    AppMode.STUDY_CHARTS -> {
+                        Mode5StudyChartsLazyList(
+                            viewModel = viewModel,
+                            lang = appearance.language,
+                            lazyListState = studyChartsListState
                         )
                     }
                 }
@@ -602,6 +617,68 @@ private fun Mode3PoruthamLazyList(
     }
 }
 
+/**
+ * Drawer Screen #5: Flattened, virtualized LazyColumn for 36 Verified Rodden AA Study Charts
+ * with preserved LazyListState across Mode 1 <-> Study List transitions.
+ */
+@Composable
+private fun Mode5StudyChartsLazyList(
+    viewModel: JyotishViewModel,
+    lang: AppLanguage,
+    lazyListState: LazyListState
+) {
+    val studyState by viewModel.studyChartsState.collectAsStateWithLifecycle()
+
+    LazyColumn(
+        state = lazyListState,
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 840.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item(key = "study_filter_header", contentType = "study_filter_header") {
+            StudyChartsFilterHeaderCard(
+                state = studyState,
+                lang = lang,
+                onSearchQueryChange = viewModel::updateStudySearchQuery,
+                onSelectCategory = viewModel::selectStudyCategory,
+                onSelectLagna = viewModel::selectStudyLagnaFilter,
+                onClearFilters = viewModel::clearStudyFilters
+            )
+        }
+
+        if (studyState.isComputing && !studyState.hasComputed) {
+            item(key = "study_loading", contentType = "study_loading") {
+                StudyChartsLoadingCard(lang = lang)
+            }
+        } else if (studyState.filteredCards.isEmpty() && studyState.hasComputed) {
+            item(key = "study_empty", contentType = "study_empty") {
+                StudyChartsEmptyResultCard(
+                    lang = lang,
+                    onClearFilters = viewModel::clearStudyFilters
+                )
+            }
+        } else {
+            items(
+                items = studyState.filteredCards.items,
+                key = { it.record.id },
+                contentType = { "study_chart_card" }
+            ) { card ->
+                StudyChartItemCard(
+                    card = card,
+                    lang = lang,
+                    onOpenChart = { viewModel.loadStudyChartIntoMode1(card.record) }
+                )
+            }
+        }
+
+        item(key = "study_bottom_spacer", contentType = "spacer") {
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
 // ---- Strictly Isolated Section Scopes (Zero Cascading Recompositions) ----
 
 @Composable
@@ -633,17 +710,29 @@ private fun BirthInputsSection(
     onOpenCitySheet: () -> Unit
 ) {
     val chartState by viewModel.chartState.collectAsStateWithLifecycle()
-    BirthInputsCard(
-        state = chartState,
-        lang = lang,
-        onDateSelected = viewModel::updateDate,
-        onTimeSelected = viewModel::updateTime,
-        onNowClicked = viewModel::setNowInActiveTimezone,
-        onOpenCitySheet = onOpenCitySheet,
-        onCoordsEdited = viewModel::onCoordinatesEdited,
-        onSelectManualUtcOffset = viewModel::selectManualUtcOffset,
-        onResetAutoTimezone = viewModel::resetToAutoTimezone
-    )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        chartState.activeStudyChart?.let { studyRecord ->
+            ActiveStudyChartBanner(
+                record = studyRecord,
+                lang = lang,
+                onReturnToStudyList = { viewModel.setAppMode(AppMode.STUDY_CHARTS) }
+            )
+        }
+        BirthInputsCard(
+            state = chartState,
+            lang = lang,
+            onDateSelected = viewModel::updateDate,
+            onTimeSelected = viewModel::updateTime,
+            onNowClicked = viewModel::setNowInActiveTimezone,
+            onOpenCitySheet = onOpenCitySheet,
+            onCoordsEdited = viewModel::onCoordinatesEdited,
+            onSelectManualUtcOffset = viewModel::selectManualUtcOffset,
+            onResetAutoTimezone = viewModel::resetToAutoTimezone
+        )
+    }
 }
 
 @Composable
@@ -809,11 +898,13 @@ private fun SavedProfilesSheetHost(
     val context = LocalContext.current
     SavedProfilesBottomSheet(
         savedProfiles = chartState.savedProfiles,
+        profileSearchMeta = chartState.savedProfileSearchMetadata,
         activeProfileId = chartState.activeProfileId,
         activeProfileName = chartState.activeProfileName,
         lang = lang,
         onSaveProfile = { name, notes -> viewModel.saveCurrentChartAsProfile(name, notes) },
         onLoadProfile = viewModel::loadProfile,
+        onTogglePinProfile = viewModel::togglePinSavedProfile,
         onRenameOrUpdate = viewModel::renameOrUpdateProfile,
         onDeleteProfile = viewModel::deleteProfile,
         onBackupProfilesToUri = { uri -> viewModel.backupProfilesToUri(context, uri) },

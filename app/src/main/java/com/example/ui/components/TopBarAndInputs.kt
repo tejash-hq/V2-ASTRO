@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.HistoryToggleOff
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MyLocation
@@ -370,6 +372,7 @@ fun JyotishTopAppBar(
                     AppMode.PANCHANGAM -> Icons.Default.CalendarToday to caps(lang, "Panchangam & Hora", "பஞ்சாங்கம் & ஓரை")
                     AppMode.PORUTHAM -> Icons.Default.Favorite to caps(lang, "Porutham", "பொருத்தம்")
                     AppMode.TIME_MACHINE -> Icons.Default.HistoryToggleOff to caps(lang, "Time-Machine", "கால இயந்திரம்")
+                    AppMode.STUDY_CHARTS -> Icons.AutoMirrored.Filled.MenuBook to caps(lang, "Study Charts", "ஆராய்ச்சி ஜாதகங்கள்")
                 }
 
                 Row(
@@ -502,7 +505,13 @@ fun JyotishNavigationDrawerSheet(
                 .padding(horizontal = 14.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 // Brand Header
                 Column(
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
@@ -571,6 +580,18 @@ fun JyotishNavigationDrawerSheet(
                     subtitleFamily = subtitleFamily,
                     testTag = "drawer_item_time_machine",
                     onClick = { onSelectMode(AppMode.TIME_MACHINE) }
+                )
+
+                DrawerModeItem(
+                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                    title = t(lang, "STUDY CHARTS", "ஆராய்ச்சி ஜாதகங்கள்"),
+                    subtitle = t(lang, "FAMOUS HOROSCOPES", "பிரபல ஜாதகங்கள்"),
+                    selected = activeMode == AppMode.STUDY_CHARTS,
+                    lang = lang,
+                    titleFamily = titleFamily,
+                    subtitleFamily = subtitleFamily,
+                    testTag = "drawer_item_study_charts",
+                    onClick = { onSelectMode(AppMode.STUDY_CHARTS) }
                 )
             }
 

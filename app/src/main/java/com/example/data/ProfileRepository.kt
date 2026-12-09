@@ -99,7 +99,8 @@ data class SavedProfile(
     val longitude: Double,
     val ayanamsa: AyanamsaType,
     val nodeType: NodeType,
-    val updatedAtMillis: Long = System.currentTimeMillis()
+    val updatedAtMillis: Long = System.currentTimeMillis(),
+    val isPinned: Boolean = false
 )
 
 data class ParsedDeepLinkChart(
@@ -194,7 +195,8 @@ class ProfileRepository(context: Context) {
                 longitude = o.optDouble("longitude", 80.2707).coerceIn(-180.0, 180.0),
                 ayanamsa = AyanamsaType.fromId(o.optString("ayanamsa")),
                 nodeType = NodeType.fromId(o.optString("nodeType")),
-                updatedAtMillis = o.optLong("updatedAtMillis", System.currentTimeMillis())
+                updatedAtMillis = o.optLong("updatedAtMillis", System.currentTimeMillis()),
+                isPinned = o.optBoolean("isPinned", false)
             )
         }
         return parsed
@@ -224,7 +226,7 @@ class ProfileRepository(context: Context) {
                 additions += candidate.copy(id = safeId)
             }
         }
-        val merged = (existing + additions).sortedByDescending { it.updatedAtMillis }
+        val merged = sortProfiles(existing + additions)
         return MergeResult(merged = merged, addedCount = additions.size, skippedDuplicates = skipped)
     }
 
@@ -252,6 +254,7 @@ class ProfileRepository(context: Context) {
                 put("ayanamsa", p.ayanamsa.id)
                 put("nodeType", p.nodeType.id)
                 put("updatedAtMillis", p.updatedAtMillis)
+                put("isPinned", p.isPinned)
             }
             arr.put(o)
         }
@@ -282,10 +285,11 @@ class ProfileRepository(context: Context) {
                 longitude = o.optDouble("longitude", 80.2707),
                 ayanamsa = AyanamsaType.fromId(o.optString("ayanamsa")),
                 nodeType = NodeType.fromId(o.optString("nodeType")),
-                updatedAtMillis = o.optLong("updatedAtMillis", System.currentTimeMillis())
+                updatedAtMillis = o.optLong("updatedAtMillis", System.currentTimeMillis()),
+                isPinned = o.optBoolean("isPinned", false)
             )
         }
-        list.sortedByDescending { it.updatedAtMillis }
+        sortProfiles(list)
     } catch (_: Throwable) {
         emptyList()
     }
@@ -317,6 +321,12 @@ class ProfileRepository(context: Context) {
         private const val KEY_THEME_PREF = "theme_preference"
         private const val KEY_THEME_PALETTE = "theme_palette"
         private const val KEY_LANGUAGE = "app_language"
+
+        fun sortProfiles(profiles: List<SavedProfile>): List<SavedProfile> =
+            profiles.sortedWith(
+                compareByDescending<SavedProfile> { it.isPinned }
+                    .thenByDescending { it.updatedAtMillis }
+            )
 
         fun buildShareUrl(
             name: String?,
