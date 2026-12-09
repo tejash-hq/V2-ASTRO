@@ -48,13 +48,10 @@ import com.example.export.ExportPayload
 import com.example.export.GeneratedExportFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -240,39 +237,6 @@ data class PoruthamUiState(
     val dashaSandhiOverlaps: ImmutableList<DashaSandhiOverlap> = emptyImmutableList()
 )
 
-enum class ScrubberMode { BIRTH_OFFSET, TRANSIT_MOTION }
-
-@Immutable
-data class D1ScrubberUiState(
-    val isExpanded: Boolean = false,
-    val mode: ScrubberMode = ScrubberMode.BIRTH_OFFSET,
-    // Sub-mode 1: Birth (±30 min = -1800..+1800 sec)
-    val birthOffsetSeconds: Int = 0,
-    val previewBodiesByRasi: ImmutableMap<Int, ImmutableList<PlanetaryPosition>> = emptyImmutableMap(),
-    val previewLagnaRasiIndex: Int? = null,
-    val lagnaSignChanged: Boolean = false,
-    val previewLagnaTextEn: String = "",
-    val previewLagnaTextTa: String = "",
-    val previewMoonTextEn: String = "",
-    val previewMoonTextTa: String = "",
-    val previewDashaBalEn: String = "",
-    val previewDashaBalTa: String = "",
-    val previewDateTimeText: String = "",
-    // Sub-mode 2: Transit Motion (±5 Yr = -1825..+1825 days)
-    val transitOffsetDays: Int = 0,
-    val transitTargetEpochMillis: Long = 0L,
-    val transitDateText: String = "",
-    val scrubbedOverlayByRasi: ImmutableMap<Int, ImmutableList<PlanetaryPosition>> = emptyImmutableMap(),
-    val hasExactHit: Boolean = false,
-    val exactHitEn: String? = null,
-    val exactHitTa: String? = null
-) {
-    fun previewLagnaText(lang: AppLanguage): String = if (lang == AppLanguage.TA) previewLagnaTextTa else previewLagnaTextEn
-    fun previewMoonText(lang: AppLanguage): String = if (lang == AppLanguage.TA) previewMoonTextTa else previewMoonTextEn
-    fun previewDashaBal(lang: AppLanguage): String = if (lang == AppLanguage.TA) previewDashaBalTa else previewDashaBalEn
-    fun exactHit(lang: AppLanguage): String? = if (lang == AppLanguage.TA) exactHitTa else exactHitEn
-}
-
 @Immutable
 data class DashaSpotlightUiState(
     val isEnabled: Boolean = false,
@@ -316,33 +280,18 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
     private var poruthamJob: Job? = null
     private var panchangamJob: Job? = null
 
-    // Conflated scrubber input channels so 120Hz slider drags drop stale intermediate ticks cleanly
-    private val birthScrubRequests = MutableSharedFlow<Int>(
-        replay = 0,
-        extraBufferCapacity = 1,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
-    private val transitScrubRequests = MutableSharedFlow<Int>(
-        replay = 0,
-        extraBufferCapacity = 1,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
-
     private val _appearanceState: MutableStateFlow<AppearanceUiState>
     val appearanceState: StateFlow<AppearanceUiState>
 
     private val _appModeState = MutableStateFlow(AppMode.BIRTH_CHART)
     val appModeState: StateFlow<AppMode> = _appModeState.asStateFlow()
 
-    // Isolated Drishti, Transit-Overlay, Scrubber & Spotlight flows so toggling NEVER recomposes unrelated cards
+    // Isolated Drishti, Transit-Overlay & Spotlight flows so toggling NEVER recomposes unrelated cards
     private val _drishtiState = MutableStateFlow<Graha?>(null)
     val drishtiState: StateFlow<Graha?> = _drishtiState.asStateFlow()
 
     private val _overlayTransitsState = MutableStateFlow(false)
     val overlayTransitsState: StateFlow<Boolean> = _overlayTransitsState.asStateFlow()
-
-    private val _scrubberState = MutableStateFlow(D1ScrubberUiState())
-    val scrubberState: StateFlow<D1ScrubberUiState> = _scrubberState.asStateFlow()
 
     private val _dashaSpotlightState = MutableStateFlow(DashaSpotlightUiState())
     val dashaSpotlightState: StateFlow<DashaSpotlightUiState> = _dashaSpotlightState.asStateFlow()
@@ -478,18 +427,6 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
             )
         )
         panchangamState = _panchangamState.asStateFlow()
-
-        // Conflated off-main-thread scrubber collectors for locked 60/120 FPS drags
-        viewModelScope.launch {
-            birthScrubRequests.conflate().collect { offsetSec ->
-                computeBirthScrubPreview(offsetSec)
-            }
-        }
-        viewModelScope.launch {
-            transitScrubRequests.conflate().collect { offsetDays ->
-                computeTransitScrubPreview(offsetDays)
-            }
-        }
 
         // Load saved profiles strictly on Dispatchers.IO
         viewModelScope.launch(Dispatchers.IO) {
@@ -718,7 +655,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         recomputeBirthChartAndDashaAsync(resetVargaAndDrishti = true)
     }
 
-    // ---- Varga, Isolated Graha Drishti, D1 Scrubber & D1 Dasha Spotlight ----
+    // ---- Varga, Isolated Graha Drishti & D1 Dasha Spotlight ----
 
     fun selectVarga(varga: VargaType) {
         val currentChart = _chartState.value.chart
@@ -726,9 +663,6 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
             _drishtiState.value = null
             if (_dashaSpotlightState.value.isEnabled) {
                 _dashaSpotlightState.value = DashaSpotlightUiState()
-            }
-            if (_scrubberState.value.isExpanded) {
-                _scrubberState.value = D1ScrubberUiState()
             }
         }
         viewModelScope.launch {
@@ -810,273 +744,6 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
             _dashaSpotlightState.value = next
         }
     }
-
-    fun toggleScrubberExpanded() {
-        val cur = _scrubberState.value
-        if (cur.isExpanded) {
-            _scrubberState.value = D1ScrubberUiState()
-            return
-        }
-        if (_chartState.value.selectedVarga != VargaType.D1) {
-            selectVarga(VargaType.D1)
-        }
-        _scrubberState.value = D1ScrubberUiState(isExpanded = true, mode = ScrubberMode.BIRTH_OFFSET)
-        birthScrubRequests.tryEmit(0)
-    }
-
-    fun setScrubberMode(mode: ScrubberMode) {
-        val cur = _scrubberState.value
-        if (cur.mode == mode) return
-        if (mode == ScrubberMode.TRANSIT_MOTION) {
-            _overlayTransitsState.value = true
-            _scrubberState.update {
-                it.copy(
-                    mode = ScrubberMode.TRANSIT_MOTION,
-                    birthOffsetSeconds = 0,
-                    previewBodiesByRasi = emptyImmutableMap(),
-                    previewLagnaRasiIndex = null,
-                    lagnaSignChanged = false
-                )
-            }
-            transitScrubRequests.tryEmit(cur.transitOffsetDays)
-        } else {
-            _scrubberState.update {
-                it.copy(
-                    mode = ScrubberMode.BIRTH_OFFSET,
-                    scrubbedOverlayByRasi = emptyImmutableMap(),
-                    hasExactHit = false,
-                    exactHitEn = null,
-                    exactHitTa = null
-                )
-            }
-            birthScrubRequests.tryEmit(cur.birthOffsetSeconds)
-        }
-    }
-
-    fun updateBirthScrubOffsetSeconds(seconds: Int) {
-        val clamped = seconds.coerceIn(-1800, 1800)
-        _scrubberState.update { it.copy(birthOffsetSeconds = clamped) }
-        birthScrubRequests.tryEmit(clamped)
-    }
-
-    fun stepBirthScrubOffsetSeconds(deltaSeconds: Int) {
-        updateBirthScrubOffsetSeconds(_scrubberState.value.birthOffsetSeconds + deltaSeconds)
-    }
-
-    fun resetBirthScrubOffset() {
-        updateBirthScrubOffsetSeconds(0)
-    }
-
-    fun applyBirthScrubOffset() {
-        val offsetSec = _scrubberState.value.birthOffsetSeconds
-        if (offsetSec == 0) return
-        val cur = _chartState.value
-        val baseEpoch = LocationAndTimezoneService.localToEpochMillis(cur.dateTime, cur.utcOffsetMinutes)
-        val shiftedEpoch = baseEpoch + offsetSec * 1000L
-        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
-            timeInMillis = shiftedEpoch + cur.utcOffsetMinutes * 60_000L
-        }
-        val nextDt = LocalDateTimeParts(
-            year = cal.get(Calendar.YEAR),
-            month = cal.get(Calendar.MONTH) + 1,
-            day = cal.get(Calendar.DAY_OF_MONTH),
-            hour = cal.get(Calendar.HOUR_OF_DAY),
-            minute = cal.get(Calendar.MINUTE),
-            second = cal.get(Calendar.SECOND)
-        )
-        _scrubberState.update {
-            it.copy(
-                birthOffsetSeconds = 0,
-                previewBodiesByRasi = emptyImmutableMap(),
-                previewLagnaRasiIndex = null,
-                lagnaSignChanged = false
-            )
-        }
-        applyDateTimeChange(nextDt)
-    }
-
-    fun updateTransitScrubOffsetDays(days: Int) {
-        val clamped = days.coerceIn(-1825, 1825)
-        if (!_overlayTransitsState.value) _overlayTransitsState.value = true
-        _scrubberState.update { it.copy(transitOffsetDays = clamped) }
-        transitScrubRequests.tryEmit(clamped)
-    }
-
-    fun stepTransitScrubOffsetDays(deltaDays: Int) {
-        updateTransitScrubOffsetDays(_scrubberState.value.transitOffsetDays + deltaDays)
-    }
-
-    fun resetTransitScrubToToday() {
-        updateTransitScrubOffsetDays(0)
-    }
-
-    private suspend fun computeBirthScrubPreview(offsetSeconds: Int) {
-        val cState = _chartState.value
-        val result = withContext(Dispatchers.Default) {
-            val baseEpoch = LocationAndTimezoneService.localToEpochMillis(cState.dateTime, cState.utcOffsetMinutes)
-            val targetEpoch = baseEpoch + offsetSeconds * 1000L
-            val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
-                timeInMillis = targetEpoch + cState.utcOffsetMinutes * 60_000L
-            }
-            val dtText = "%02d/%02d/%04d %02d:%02d:%02d".format(
-                Locale.US,
-                cal.get(Calendar.DAY_OF_MONTH),
-                cal.get(Calendar.MONTH) + 1,
-                cal.get(Calendar.YEAR),
-                cal.get(Calendar.HOUR_OF_DAY),
-                cal.get(Calendar.MINUTE),
-                cal.get(Calendar.SECOND)
-            )
-            val previewChart = if (offsetSeconds == 0) {
-                cState.chart
-            } else {
-                EphemerisEngine.calculateChart(
-                    epochMillis = targetEpoch,
-                    latDeg = cState.latitude,
-                    lonDeg = cState.longitude,
-                    ayanamsaType = cState.ayanamsa,
-                    nodeType = cState.nodeType
-                )
-            }
-            val (vargaMap, lagnaIdx) = if (offsetSeconds == 0) {
-                emptyImmutableMap<Int, ImmutableList<PlanetaryPosition>>() to null
-            } else {
-                val pair = computeVargaDistribution(previewChart, VargaType.D1)
-                pair.first to pair.second
-            }
-            val bal = VimshottariDashaEngine.buildTree(targetEpoch, previewChart.moon.siderealLongitude).balanceAtBirth
-            val lagna = previewChart.lagna
-            val moon = previewChart.moon
-            ScrubBirthBundle(
-                bodiesByRasi = vargaMap,
-                lagnaRasiIdx = lagnaIdx,
-                lagnaChanged = offsetSeconds != 0 && lagna.rasiIndex != cState.chart.lagna.rasiIndex,
-                lagnaEn = "${lagna.rasi.enName} ${lagna.formatCompactDeg()}",
-                lagnaTa = "${lagna.rasi.taName} ${lagna.formatCompactDeg()}",
-                moonEn = "${moon.rasi.enName} ${moon.formatCompactDeg()} • ${moon.nakshatra.enName} (${moon.pada})",
-                moonTa = "${moon.rasi.taName} ${moon.formatCompactDeg()} • ${moon.nakshatra.taName} (${moon.pada})",
-                dashaBalEn = "${bal.lord.enName} ${bal.years}y ${bal.months}m ${bal.days}d",
-                dashaBalTa = "${bal.lord.taName} ${bal.years}ஆ ${bal.months}மா ${bal.days}நா",
-                dtText = dtText
-            )
-        }
-        _scrubberState.update { cur ->
-            if (!cur.isExpanded || cur.mode != ScrubberMode.BIRTH_OFFSET) return@update cur
-            cur.copy(
-                previewBodiesByRasi = result.bodiesByRasi,
-                previewLagnaRasiIndex = result.lagnaRasiIdx,
-                lagnaSignChanged = result.lagnaChanged,
-                previewLagnaTextEn = result.lagnaEn,
-                previewLagnaTextTa = result.lagnaTa,
-                previewMoonTextEn = result.moonEn,
-                previewMoonTextTa = result.moonTa,
-                previewDashaBalEn = result.dashaBalEn,
-                previewDashaBalTa = result.dashaBalTa,
-                previewDateTimeText = result.dtText
-            )
-        }
-    }
-
-    private suspend fun computeTransitScrubPreview(offsetDays: Int) {
-        val cState = _chartState.value
-        val natalChart = cState.chart
-        val ayan = cState.ayanamsa
-        val node = cState.nodeType
-        val utcOff = cState.utcOffsetMinutes
-
-        val result = withContext(Dispatchers.Default) {
-            val targetMs = System.currentTimeMillis() + offsetDays.toLong() * 86_400_000L
-            val jdUt = EphemerisEngine.epochMillisToJulianDayUt(targetMs)
-            val jdTt = EphemerisEngine.julianDayTtFromUt(jdUt)
-            val ayanDeg = EphemerisEngine.ayanamsaDegrees(jdTt, ayan)
-            val deltaPsi = EphemerisEngine.computeNutationDeltaPsiDeg(jdTt)
-
-            val rahuTrop = EphemerisEngine.grahaTropicalLongitude(Graha.RAHU, jdTt, node)
-            val ketuTrop = EphemerisEngine.normalize360(rahuTrop + 180.0)
-            val rahuRetro = EphemerisEngine.isRetrograde(Graha.RAHU, jdTt, node, rahuTrop)
-
-            val overlayPositions = ArrayList<PlanetaryPosition>(5)
-            for (g in Graha.OVERLAY_TRANSITS) {
-                val trop = when (g) {
-                    Graha.RAHU -> rahuTrop
-                    Graha.KETU -> ketuTrop
-                    else -> EphemerisEngine.grahaTropicalLongitudeFast(g, jdTt, node, deltaPsi)
-                }
-                val retro = when (g) {
-                    Graha.RAHU, Graha.KETU -> rahuRetro
-                    else -> EphemerisEngine.isRetrograde(g, jdTt, node, trop)
-                }
-                overlayPositions += EphemerisEngine.buildPosition(g, trop, ayanDeg, retro)
-            }
-            val grouped = overlayPositions
-                .groupBy { it.rasiIndex }
-                .mapValues { (_, list) -> list.toImmutableList() }
-                .toImmutableMap()
-
-            // Detect ±1.0° Exact Hit against any Natal Planet or Natal Lagna
-            var bestOrb = 1.0001
-            var hitTransit: Graha? = null
-            var hitNatal: Graha? = null
-            for (tPos in overlayPositions) {
-                for (nPos in natalChart.positions) {
-                    val orb = abs(EphemerisEngine.wrappedAngleDelta(tPos.siderealLongitude, nPos.siderealLongitude))
-                    if (orb <= 1.0 && orb < bestOrb) {
-                        bestOrb = orb
-                        hitTransit = tPos.graha
-                        hitNatal = nPos.graha
-                    }
-                }
-            }
-            val hitEn = if (hitTransit != null && hitNatal != null) {
-                "${hitTransit.enTransitCode} ↔ ${hitNatal.enName} (${"%.2f".format(Locale.US, bestOrb)}°)"
-            } else null
-            val hitTa = if (hitTransit != null && hitNatal != null) {
-                "${hitTransit.taTransitCode} ↔ ${hitNatal.taName} (${"%.2f".format(Locale.US, bestOrb)}°)"
-            } else null
-
-            ScrubTransitBundle(
-                targetMs = targetMs,
-                dateText = formatTimestampShort(targetMs, utcOff),
-                overlayMap = grouped,
-                hasHit = hitTransit != null,
-                hitEn = hitEn,
-                hitTa = hitTa
-            )
-        }
-        _scrubberState.update { cur ->
-            if (!cur.isExpanded || cur.mode != ScrubberMode.TRANSIT_MOTION) return@update cur
-            cur.copy(
-                transitTargetEpochMillis = result.targetMs,
-                transitDateText = result.dateText,
-                scrubbedOverlayByRasi = result.overlayMap,
-                hasExactHit = result.hasHit,
-                exactHitEn = result.hitEn,
-                exactHitTa = result.hitTa
-            )
-        }
-    }
-
-    private data class ScrubBirthBundle(
-        val bodiesByRasi: ImmutableMap<Int, ImmutableList<PlanetaryPosition>>,
-        val lagnaRasiIdx: Int?,
-        val lagnaChanged: Boolean,
-        val lagnaEn: String,
-        val lagnaTa: String,
-        val moonEn: String,
-        val moonTa: String,
-        val dashaBalEn: String,
-        val dashaBalTa: String,
-        val dtText: String
-    )
-
-    private data class ScrubTransitBundle(
-        val targetMs: Long,
-        val dateText: String,
-        val overlayMap: ImmutableMap<Int, ImmutableList<PlanetaryPosition>>,
-        val hasHit: Boolean,
-        val hitEn: String?,
-        val hitTa: String?
-    )
 
     // ---- Transits (Gochara / Peyarchi — Memoized by (epochDay, ayanamsa, nodeType)) ----
 

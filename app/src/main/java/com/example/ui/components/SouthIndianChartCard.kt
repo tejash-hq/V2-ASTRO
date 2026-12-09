@@ -33,10 +33,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,8 +40,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -87,18 +81,13 @@ import com.example.ui.BilingualStrings.caps
 import com.example.ui.BilingualStrings.capsIfEn
 import com.example.ui.BilingualStrings.t
 import com.example.ui.ChartUiState
-import com.example.ui.D1ScrubberUiState
 import com.example.ui.DashaSpotlightUiState
 import com.example.ui.ImmutableList
 import com.example.ui.ImmutableMap
-import com.example.ui.ScrubberMode
 import com.example.ui.emptyImmutableList
 import com.example.ui.emptyImmutableMap
 import com.example.ui.theme.LocalJyotishColors
 import com.example.ui.theme.grahaPillPalette
-import androidx.compose.foundation.layout.PaddingValues
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
  * Pre-allocated Stroke/PathEffect/CornerRadius cache so zero objects are allocated
@@ -121,7 +110,6 @@ fun SouthIndianChartCard(
     state: ChartUiState,
     activeDrishtiGraha: Graha?,
     dashaSpotlight: DashaSpotlightUiState,
-    scrubberState: D1ScrubberUiState,
     overlayTransitsOnChart: Boolean,
     overlayByRasi: ImmutableMap<Int, ImmutableList<PlanetaryPosition>>,
     lang: AppLanguage,
@@ -129,15 +117,6 @@ fun SouthIndianChartCard(
     onToggleDrishti: (Graha) -> Unit,
     onClearDrishti: () -> Unit,
     onClearDashaSpotlight: () -> Unit,
-    onToggleScrubber: () -> Unit,
-    onScrubberModeChange: (ScrubberMode) -> Unit,
-    onBirthScrubChange: (Int) -> Unit,
-    onBirthScrubStep: (Int) -> Unit,
-    onBirthScrubReset: () -> Unit,
-    onBirthScrubApply: () -> Unit,
-    onTransitScrubChange: (Int) -> Unit,
-    onTransitScrubStep: (Int) -> Unit,
-    onTransitScrubToday: () -> Unit,
     onOpenSavedProfiles: () -> Unit,
     onShareChart: () -> Unit,
     onRequestExport: (ExportFormat) -> Unit
@@ -164,27 +143,12 @@ fun SouthIndianChartCard(
         }
     }
 
-    // Live Birth Scrubber preview overrides D1 bodies/Lagna cleanly without altering saved inputs
-    val isBirthScrubPreview = state.selectedVarga == VargaType.D1 &&
-        scrubberState.isExpanded &&
-        scrubberState.mode == ScrubberMode.BIRTH_OFFSET &&
-        scrubberState.birthOffsetSeconds != 0 &&
-        scrubberState.previewLagnaRasiIndex != null
+    val bodiesByRasi = state.vargaBodiesByRasi
+    val lagnaRasiIndex = state.vargaLagnaRasiIndex
 
-    val bodiesByRasi = if (isBirthScrubPreview) scrubberState.previewBodiesByRasi else state.vargaBodiesByRasi
-    val lagnaRasiIndex = if (isBirthScrubPreview) scrubberState.previewLagnaRasiIndex!! else state.vargaLagnaRasiIndex
-
-    // D1-only Gochara transit overlay (uses scrubbed transit map when Transit Motion scrubber is active)
-    val isTransitScrubActive = state.selectedVarga == VargaType.D1 &&
-        scrubberState.isExpanded &&
-        scrubberState.mode == ScrubberMode.TRANSIT_MOTION &&
-        scrubberState.scrubbedOverlayByRasi.map.isNotEmpty()
-    val transitsByRasi: ImmutableMap<Int, ImmutableList<PlanetaryPosition>> = when {
-        state.selectedVarga != VargaType.D1 -> emptyImmutableMap()
-        isTransitScrubActive -> scrubberState.scrubbedOverlayByRasi
-        overlayTransitsOnChart -> overlayByRasi
-        else -> emptyImmutableMap()
-    }
+    // D1-only Gochara transit overlay
+    val transitsByRasi: ImmutableMap<Int, ImmutableList<PlanetaryPosition>> =
+        if (state.selectedVarga == VargaType.D1 && overlayTransitsOnChart) overlayByRasi else emptyImmutableMap()
     val emptyPosList = remember { emptyImmutableList<PlanetaryPosition>() }
 
     // D1-only Drishti & Active Dasha Spotlight (mutually exclusive)
@@ -310,15 +274,6 @@ fun SouthIndianChartCard(
                     }
                 }
 
-                // Compact D1 Time-Scrubber toggle chip (collapsed by default; active on D1)
-                ChartHeaderActionChip(
-                    icon = Icons.Default.Timer,
-                    label = t(lang, "SCRUB", "நேர நகர்வு"),
-                    testTag = "d1_scrub_toggle_button",
-                    isActive = scrubberState.isExpanded && state.selectedVarga == VargaType.D1,
-                    onClick = onToggleScrubber
-                )
-
                 ChartHeaderActionChip(
                     icon = Icons.Default.Bookmark,
                     label = t(lang, "Saved", "சேமித்தவை") +
@@ -348,22 +303,6 @@ fun SouthIndianChartCard(
                     testTag = "export_pdf_button",
                     isLoading = state.isExporting,
                     onClick = { onRequestExport(ExportFormat.PDF) }
-                )
-            }
-
-            // Collapsible Zero-Lag D1 Live Time-Scrubber Panel directly above D1 Chart
-            if (scrubberState.isExpanded && state.selectedVarga == VargaType.D1) {
-                D1TimeScrubberPanel(
-                    state = scrubberState,
-                    lang = lang,
-                    onModeChange = onScrubberModeChange,
-                    onBirthScrubChange = onBirthScrubChange,
-                    onBirthScrubStep = onBirthScrubStep,
-                    onBirthScrubReset = onBirthScrubReset,
-                    onBirthScrubApply = onBirthScrubApply,
-                    onTransitScrubChange = onTransitScrubChange,
-                    onTransitScrubStep = onTransitScrubStep,
-                    onTransitScrubToday = onTransitScrubToday
                 )
             }
 
@@ -467,13 +406,9 @@ fun SouthIndianChartCard(
                                     modifier = Modifier.alpha(if (hasTopFloatingPill) 0f else 1f)
                                 )
                                 Text(
-                                    text = if (isBirthScrubPreview && scrubberState.previewDateTimeText.isNotEmpty()) {
-                                        scrubberState.previewDateTimeText
-                                    } else {
-                                        state.courtyardDateTimeText
-                                    },
+                                    text = state.courtyardDateTimeText,
                                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                    color = if (isBirthScrubPreview) colors.accentGold else colors.textPrimary,
+                                    color = colors.textPrimary,
                                     fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Center
                                 )
@@ -686,312 +621,6 @@ fun SouthIndianChartCard(
                 }
             }
         }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun D1TimeScrubberPanel(
-    state: D1ScrubberUiState,
-    lang: AppLanguage,
-    onModeChange: (ScrubberMode) -> Unit,
-    onBirthScrubChange: (Int) -> Unit,
-    onBirthScrubStep: (Int) -> Unit,
-    onBirthScrubReset: () -> Unit,
-    onBirthScrubApply: () -> Unit,
-    onTransitScrubChange: (Int) -> Unit,
-    onTransitScrubStep: (Int) -> Unit,
-    onTransitScrubToday: () -> Unit
-) {
-    val colors = LocalJyotishColors.current
-    val capsSpacing = if (lang == AppLanguage.EN) 0.75.sp else 0.sp
-
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = colors.elevated,
-        border = BorderStroke(1.dp, colors.accentGold.copy(alpha = 0.55f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("d1_scrubber_panel")
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // Sub-mode segmented switcher
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ScrubberModeTab(
-                    label = t(lang, "BIRTH (±30 MIN)", "பிறப்பு (±30 நிமி)"),
-                    selected = state.mode == ScrubberMode.BIRTH_OFFSET,
-                    testTag = "scrubber_mode_birth",
-                    onClick = { onModeChange(ScrubberMode.BIRTH_OFFSET) },
-                    modifier = Modifier.weight(1f)
-                )
-                ScrubberModeTab(
-                    label = t(lang, "TRANSIT MOTION", "கோச்சார நகர்வு"),
-                    selected = state.mode == ScrubberMode.TRANSIT_MOTION,
-                    testTag = "scrubber_mode_transit",
-                    onClick = { onModeChange(ScrubberMode.TRANSIT_MOTION) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            if (state.mode == ScrubberMode.BIRTH_OFFSET) {
-                val sign = if (state.birthOffsetSeconds >= 0) "+" else "-"
-                val absSec = abs(state.birthOffsetSeconds)
-                val mins = absSec / 60
-                val secs = absSec % 60
-                val offsetLabel = if (state.birthOffsetSeconds == 0) {
-                    "0m 00s"
-                } else {
-                    "$sign${mins}m %02ds".format(secs)
-                }
-
-                // Live readout + Lagna Sign Change Flash Badge
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "${t(lang, "Offset", "மாற்றம்")}: $offsetLabel",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.ExtraBold,
-                        color = colors.accentGold
-                    )
-                    if (state.previewLagnaText(lang).isNotEmpty()) {
-                        Text(
-                            text = "• ${t(lang, "Lagna", "லக்னம்")}: ${state.previewLagnaText(lang)}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textPrimary
-                        )
-                    }
-                    if (state.lagnaSignChanged) {
-                        val alertRed = Color(0xFFEF4444)
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = alertRed.copy(alpha = if (colors.isDark) 0.22f else 0.14f),
-                            border = BorderStroke(1.dp, alertRed),
-                            modifier = Modifier.testTag("scrubber_lagna_change_badge")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Warning,
-                                    contentDescription = null,
-                                    tint = alertRed,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Text(
-                                    text = caps(lang, "Lagna Sign Change", "லக்ன ராசி மாற்றம்"),
-                                    fontSize = 9.sp,
-                                    letterSpacing = capsSpacing,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = alertRed,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (state.previewMoonText(lang).isNotEmpty()) {
-                    Text(
-                        text = "${t(lang, "Moon", "சந்திரன்")}: ${state.previewMoonText(lang)}  •  ${t(lang, "Bal", "இருப்பு")}: ${state.previewDashaBal(lang)}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = colors.textSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Slider(
-                    value = state.birthOffsetSeconds.toFloat(),
-                    onValueChange = { onBirthScrubChange(it.roundToInt()) },
-                    valueRange = -1800f..1800f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = colors.accentGold,
-                        activeTrackColor = colors.accentGold,
-                        inactiveTrackColor = colors.border
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(30.dp)
-                        .testTag("birth_scrub_slider")
-                )
-
-                // Stepper Pills + Reset / Apply
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    ScrubberStepPill("-1m", "scrub_minus_1m") { onBirthScrubStep(-60) }
-                    ScrubberStepPill("-10s", "scrub_minus_10s") { onBirthScrubStep(-10) }
-                    ScrubberStepPill("+10s", "scrub_plus_10s") { onBirthScrubStep(10) }
-                    ScrubberStepPill("+1m", "scrub_plus_1m") { onBirthScrubStep(60) }
-                    ScrubberStepPill(t(lang, "RESET", "மீட்டமை"), "scrub_birth_reset") { onBirthScrubReset() }
-                    Button(
-                        onClick = onBirthScrubApply,
-                        enabled = state.birthOffsetSeconds != 0,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accentGold),
-                        modifier = Modifier
-                            .height(28.dp)
-                            .testTag("scrub_birth_apply")
-                    ) {
-                        Text(
-                            text = caps(lang, "Apply", "பயன்படுத்து"),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = colors.onAccentPrimary,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            } else {
-                // Sub-mode 2: Transit Motion (±5 Years)
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "${t(lang, "Transit Date", "கோச்சார தேதி")}: ${state.transitDateText.ifEmpty { "Today" }}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.ExtraBold,
-                        color = colors.accentIndigo
-                    )
-                    if (state.hasExactHit && state.exactHit(lang) != null) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = colors.accentGold.copy(alpha = if (colors.isDark) 0.22f else 0.16f),
-                            border = BorderStroke(1.dp, colors.accentGold),
-                            modifier = Modifier.testTag("scrubber_exact_hit_badge")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = colors.accentGold,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Text(
-                                    text = "${t(lang, "±1° EXACT HIT", "±1° துல்லிய சந்திப்பு")}: ${state.exactHit(lang)}",
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = colors.accentGold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Slider(
-                    value = state.transitOffsetDays.toFloat(),
-                    onValueChange = { onTransitScrubChange(it.roundToInt()) },
-                    valueRange = -1825f..1825f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = colors.accentIndigo,
-                        activeTrackColor = colors.accentIndigo,
-                        inactiveTrackColor = colors.border
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(30.dp)
-                        .testTag("transit_scrub_slider")
-                )
-
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    ScrubberStepPill("-1M", "scrub_transit_minus_1m") { onTransitScrubStep(-30) }
-                    ScrubberStepPill("-1D", "scrub_transit_minus_1d") { onTransitScrubStep(-1) }
-                    ScrubberStepPill(t(lang, "TODAY", "இன்று"), "scrub_transit_today") { onTransitScrubToday() }
-                    ScrubberStepPill("+1D", "scrub_transit_plus_1d") { onTransitScrubStep(1) }
-                    ScrubberStepPill("+1M", "scrub_transit_plus_1m") { onTransitScrubStep(30) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScrubberModeTab(
-    label: String,
-    selected: Boolean,
-    testTag: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalJyotishColors.current
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (selected) colors.accentGold else colors.card,
-        border = BorderStroke(0.9.dp, if (selected) colors.accentGold else colors.border),
-        modifier = modifier
-            .testTag(testTag)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.ExtraBold,
-            color = if (selected) colors.onAccentPrimary else colors.textSecondary,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-        )
-    }
-}
-
-@Composable
-private fun ScrubberStepPill(
-    label: String,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    val colors = LocalJyotishColors.current
-    Surface(
-        shape = RoundedCornerShape(7.dp),
-        color = colors.card,
-        border = BorderStroke(0.9.dp, colors.border),
-        modifier = Modifier
-            .testTag(testTag)
-            .clip(RoundedCornerShape(7.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-            fontWeight = FontWeight.Bold,
-            color = colors.textPrimary,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-        )
     }
 }
 

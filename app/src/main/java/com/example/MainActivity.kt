@@ -655,7 +655,6 @@ private fun SouthIndianChartSection(
     val chartState by viewModel.chartState.collectAsStateWithLifecycle()
     val activeDrishti by viewModel.drishtiState.collectAsStateWithLifecycle()
     val dashaSpotlight by viewModel.dashaSpotlightState.collectAsStateWithLifecycle()
-    val scrubberState by viewModel.scrubberState.collectAsStateWithLifecycle()
     val overlayTransits by viewModel.overlayTransitsState.collectAsStateWithLifecycle()
     val transitsState by viewModel.transitsState.collectAsStateWithLifecycle()
     val colors = LocalJyotishColors.current
@@ -665,7 +664,6 @@ private fun SouthIndianChartSection(
         state = chartState,
         activeDrishtiGraha = activeDrishti,
         dashaSpotlight = dashaSpotlight,
-        scrubberState = scrubberState,
         overlayTransitsOnChart = overlayTransits,
         overlayByRasi = transitsState.overlayByRasi,
         lang = lang,
@@ -673,15 +671,6 @@ private fun SouthIndianChartSection(
         onToggleDrishti = viewModel::toggleDrishti,
         onClearDrishti = viewModel::clearDrishti,
         onClearDashaSpotlight = viewModel::clearDashaSpotlight,
-        onToggleScrubber = viewModel::toggleScrubberExpanded,
-        onScrubberModeChange = viewModel::setScrubberMode,
-        onBirthScrubChange = viewModel::updateBirthScrubOffsetSeconds,
-        onBirthScrubStep = viewModel::stepBirthScrubOffsetSeconds,
-        onBirthScrubReset = viewModel::resetBirthScrubOffset,
-        onBirthScrubApply = viewModel::applyBirthScrubOffset,
-        onTransitScrubChange = viewModel::updateTransitScrubOffsetDays,
-        onTransitScrubStep = viewModel::stepTransitScrubOffsetDays,
-        onTransitScrubToday = viewModel::resetTransitScrubToToday,
         onOpenSavedProfiles = onOpenSavedProfiles,
         onShareChart = {
             val summary = viewModel.buildShareSummaryText()
