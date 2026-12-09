@@ -10,16 +10,24 @@ import androidx.lifecycle.viewModelScope
 import com.example.astro.ActiveDashaPath
 import com.example.astro.AppLanguage
 import com.example.astro.AppMode
+import com.example.astro.AspectClashEvaluation
 import com.example.astro.AyanamsaType
 import com.example.astro.ChartCalculation
 import com.example.astro.DashaNode
+import com.example.astro.DashaSandhiOverlap
 import com.example.astro.ElongationWarning
 import com.example.astro.EphemerisEngine
+import com.example.astro.FlaggedDashaWindow
 import com.example.astro.GocharaEngine
 import com.example.astro.GocharaSnapshot
 import com.example.astro.Graha
 import com.example.astro.NodeType
+import com.example.astro.PanchangamEngine
+import com.example.astro.PanchangamSnapshot
+import com.example.astro.ParallelTimelineSegment
 import com.example.astro.PlanetaryPosition
+import com.example.astro.PoruthamAnalysis
+import com.example.astro.PoruthamEngine
 import com.example.astro.ReverseTimeMachineEngine
 import com.example.astro.TimeMachineMatch
 import com.example.astro.TransitCardData
@@ -40,10 +48,13 @@ import com.example.export.ExportPayload
 import com.example.export.GeneratedExportFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,6 +64,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.floor
 
 @Immutable
@@ -66,7 +78,10 @@ data class AppearanceUiState(
 data class FormattedPositionRow(
     val position: PlanetaryPosition,
     val dmsText: String,
-    val padaText: String
+    val padaText: String,
+    val isCombust: Boolean = false,
+    val isVargottama: Boolean = false,
+    val isParivartana: Boolean = false
 )
 
 @Immutable
@@ -76,6 +91,8 @@ data class ChartUiState(
     val dateTime: LocalDateTimeParts,
     val dateDisplayText: String,
     val timeDisplayText: String,
+    val ageBadgeEn: String,
+    val ageBadgeTa: String,
     val courtyardDateTimeText: String,
     val courtyardCoordsText: String,
     val utcOffsetDisplayText: String,
@@ -95,6 +112,7 @@ data class ChartUiState(
     val isSearchingCities: Boolean = false,
     val chart: ChartCalculation,
     val formattedPositions: ImmutableList<FormattedPositionRow>,
+    val parivartanaPairs: ImmutableList<Pair<Graha, Graha>> = emptyImmutableList(),
     val selectedVarga: VargaType = VargaType.D1,
     val vargaBodiesByRasi: ImmutableMap<Int, ImmutableList<PlanetaryPosition>>,
     val vargaLagnaRasiIndex: Int,
@@ -104,7 +122,9 @@ data class ChartUiState(
     val isExporting: Boolean = false,
     val pendingExportFile: GeneratedExportFile? = null,
     val snackbarMessage: String? = null
-)
+) {
+    fun ageBadge(lang: AppLanguage): String = if (lang == AppLanguage.TA) ageBadgeTa else ageBadgeEn
+}
 
 @Immutable
 data class FormattedTransitCard(
@@ -183,6 +203,106 @@ data class TimeMachineUiState(
     val tmHasSearched: Boolean = false
 )
 
+@Immutable
+data class PoruthamPersonState(
+    val profileName: String? = null,
+    val dateTime: LocalDateTimeParts,
+    val dateDisplayText: String,
+    val timeDisplayText: String,
+    val ageBadgeEn: String,
+    val ageBadgeTa: String,
+    val cityName: String,
+    val latitude: Double,
+    val longitude: Double,
+    val ianaTimezone: String,
+    val utcOffsetMinutes: Int,
+    val utcOffsetDisplayText: String,
+    val chart: ChartCalculation? = null,
+    val d1BodiesByRasi: ImmutableMap<Int, ImmutableList<PlanetaryPosition>> = emptyImmutableMap(),
+    val lagnaRasiIndex: Int = 0
+) {
+    fun ageBadge(lang: AppLanguage): String = if (lang == AppLanguage.TA) ageBadgeTa else ageBadgeEn
+}
+
+@Immutable
+data class PoruthamUiState(
+    val bride: PoruthamPersonState,
+    val groom: PoruthamPersonState,
+    val matchStartYear: Int,
+    val showSideBySideCharts: Boolean = false,
+    val isComputing: Boolean = false,
+    val hasComputed: Boolean = false,
+    val analysis: PoruthamAnalysis? = null,
+    val clashChecks: ImmutableList<AspectClashEvaluation> = emptyImmutableList(),
+    val timelineSegments: ImmutableList<ParallelTimelineSegment> = emptyImmutableList(),
+    val asymmetricClashes: ImmutableList<FlaggedDashaWindow> = emptyImmutableList(),
+    val doubleChallengingWindows: ImmutableList<FlaggedDashaWindow> = emptyImmutableList(),
+    val dashaSandhiOverlaps: ImmutableList<DashaSandhiOverlap> = emptyImmutableList()
+)
+
+enum class ScrubberMode { BIRTH_OFFSET, TRANSIT_MOTION }
+
+@Immutable
+data class D1ScrubberUiState(
+    val isExpanded: Boolean = false,
+    val mode: ScrubberMode = ScrubberMode.BIRTH_OFFSET,
+    // Sub-mode 1: Birth (±30 min = -1800..+1800 sec)
+    val birthOffsetSeconds: Int = 0,
+    val previewBodiesByRasi: ImmutableMap<Int, ImmutableList<PlanetaryPosition>> = emptyImmutableMap(),
+    val previewLagnaRasiIndex: Int? = null,
+    val lagnaSignChanged: Boolean = false,
+    val previewLagnaTextEn: String = "",
+    val previewLagnaTextTa: String = "",
+    val previewMoonTextEn: String = "",
+    val previewMoonTextTa: String = "",
+    val previewDashaBalEn: String = "",
+    val previewDashaBalTa: String = "",
+    val previewDateTimeText: String = "",
+    // Sub-mode 2: Transit Motion (±5 Yr = -1825..+1825 days)
+    val transitOffsetDays: Int = 0,
+    val transitTargetEpochMillis: Long = 0L,
+    val transitDateText: String = "",
+    val scrubbedOverlayByRasi: ImmutableMap<Int, ImmutableList<PlanetaryPosition>> = emptyImmutableMap(),
+    val hasExactHit: Boolean = false,
+    val exactHitEn: String? = null,
+    val exactHitTa: String? = null
+) {
+    fun previewLagnaText(lang: AppLanguage): String = if (lang == AppLanguage.TA) previewLagnaTextTa else previewLagnaTextEn
+    fun previewMoonText(lang: AppLanguage): String = if (lang == AppLanguage.TA) previewMoonTextTa else previewMoonTextEn
+    fun previewDashaBal(lang: AppLanguage): String = if (lang == AppLanguage.TA) previewDashaBalTa else previewDashaBalEn
+    fun exactHit(lang: AppLanguage): String? = if (lang == AppLanguage.TA) exactHitTa else exactHitEn
+}
+
+@Immutable
+data class DashaSpotlightUiState(
+    val isEnabled: Boolean = false,
+    val mdLord: Graha? = null,
+    val bdLord: Graha? = null,
+    val adLord: Graha? = null,
+    val mdOwnedRasis: ImmutableSet<Int> = emptyImmutableSet(),
+    val bdOwnedRasis: ImmutableSet<Int> = emptyImmutableSet(),
+    val relationLabelEn: String = "",
+    val relationLabelTa: String = "",
+    val relationColorHex: Long = 0xFF10B981
+) {
+    fun relationLabel(lang: AppLanguage): String = if (lang == AppLanguage.TA) relationLabelTa else relationLabelEn
+}
+
+@Immutable
+data class PanchangamUiState(
+    val selectedDate: LocalDateTimeParts,
+    val cityName: String = LocationAndTimezoneService.CHENNAI_DEFAULT.name,
+    val latitude: Double = LocationAndTimezoneService.CHENNAI_DEFAULT.latitude,
+    val longitude: Double = LocationAndTimezoneService.CHENNAI_DEFAULT.longitude,
+    val ianaTimezone: String = LocationAndTimezoneService.CHENNAI_DEFAULT.ianaTimezone,
+    val utcOffsetMinutes: Int = 330,
+    val utcOffsetDisplayText: String = "UTC+05:30",
+    val isComputing: Boolean = false,
+    val hasComputed: Boolean = false,
+    val isHoraListExpanded: Boolean = false,
+    val snapshot: PanchangamSnapshot? = null
+)
+
 class JyotishViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = ProfileRepository(application.applicationContext)
@@ -193,6 +313,20 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
     private var transitJob: Job? = null
     private var dashaExpandJob: Job? = null
     private var timeMachineJob: Job? = null
+    private var poruthamJob: Job? = null
+    private var panchangamJob: Job? = null
+
+    // Conflated scrubber input channels so 120Hz slider drags drop stale intermediate ticks cleanly
+    private val birthScrubRequests = MutableSharedFlow<Int>(
+        replay = 0,
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    private val transitScrubRequests = MutableSharedFlow<Int>(
+        replay = 0,
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
 
     private val _appearanceState: MutableStateFlow<AppearanceUiState>
     val appearanceState: StateFlow<AppearanceUiState>
@@ -200,12 +334,18 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
     private val _appModeState = MutableStateFlow(AppMode.BIRTH_CHART)
     val appModeState: StateFlow<AppMode> = _appModeState.asStateFlow()
 
-    // Isolated Drishti & Transit-Overlay flows so toggling them NEVER recomposes unrelated cards
+    // Isolated Drishti, Transit-Overlay, Scrubber & Spotlight flows so toggling NEVER recomposes unrelated cards
     private val _drishtiState = MutableStateFlow<Graha?>(null)
     val drishtiState: StateFlow<Graha?> = _drishtiState.asStateFlow()
 
     private val _overlayTransitsState = MutableStateFlow(false)
     val overlayTransitsState: StateFlow<Boolean> = _overlayTransitsState.asStateFlow()
+
+    private val _scrubberState = MutableStateFlow(D1ScrubberUiState())
+    val scrubberState: StateFlow<D1ScrubberUiState> = _scrubberState.asStateFlow()
+
+    private val _dashaSpotlightState = MutableStateFlow(DashaSpotlightUiState())
+    val dashaSpotlightState: StateFlow<DashaSpotlightUiState> = _dashaSpotlightState.asStateFlow()
 
     private val _chartState: MutableStateFlow<ChartUiState>
     val chartState: StateFlow<ChartUiState>
@@ -218,6 +358,12 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
 
     private val _timeMachineState = MutableStateFlow(TimeMachineUiState())
     val timeMachineState: StateFlow<TimeMachineUiState> = _timeMachineState.asStateFlow()
+
+    private val _poruthamState: MutableStateFlow<PoruthamUiState>
+    val poruthamState: StateFlow<PoruthamUiState>
+
+    private val _panchangamState: MutableStateFlow<PanchangamUiState>
+    val panchangamState: StateFlow<PanchangamUiState>
 
     init {
         val savedTheme = repository.loadThemePreference()
@@ -247,7 +393,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         )
         val initialDasha = VimshottariDashaEngine.buildTree(epochMs, initialChart.moon.siderealLongitude)
         val (initialVargaMap, initialLagnaRasi) = computeVargaDistribution(initialChart, VargaType.D1)
-        val initialFormattedPositions = formatPositionRows(initialChart)
+        val (initialFormattedPositions, initialParivartana) = formatPositionRowsAndParivartana(initialChart)
         val initialFlatRows = flattenDashaTree(
             tree = initialDasha,
             expandedIds = emptySet(),
@@ -264,6 +410,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 dateTime = nowChennai,
                 dateDisplayText = formatDateDisplay(nowChennai),
                 timeDisplayText = formatTimeDisplay(nowChennai),
+                ageBadgeEn = AgeFormatter.formatAgeBadge(nowChennai, AppLanguage.EN),
+                ageBadgeTa = AgeFormatter.formatAgeBadge(nowChennai, AppLanguage.TA),
                 courtyardDateTimeText = formatCourtyardDateTime(nowChennai),
                 courtyardCoordsText = formatCoordsDisplay(chennai.latitude, chennai.longitude),
                 utcOffsetDisplayText = LocationAndTimezoneService.formatUtcOffset(resolvedTz.offsetMinutes),
@@ -278,6 +426,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 zoneAbbreviation = resolvedTz.zoneAbbreviation,
                 chart = initialChart,
                 formattedPositions = initialFormattedPositions,
+                parivartanaPairs = initialParivartana,
                 vargaBodiesByRasi = initialVargaMap,
                 vargaLagnaRasiIndex = initialLagnaRasi,
                 savedProfiles = emptyImmutableList()
@@ -293,31 +442,92 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         )
         dashaState = _dashaState.asStateFlow()
 
+        // Default Mode 3 (Porutham) inputs — computed lazily on Dispatchers.Default when Mode 3 opens
+        val currentYear = Calendar.getInstance().get(Calendar.YEAR).coerceIn(1980, 2060)
+        val defaultBrideDt = LocalDateTimeParts(1998, 5, 15, 8, 30, 0)
+        val defaultGroomDt = LocalDateTimeParts(1995, 9, 22, 10, 15, 0)
+        _poruthamState = MutableStateFlow(
+            PoruthamUiState(
+                bride = buildPersonState(
+                    profileName = null,
+                    dt = defaultBrideDt,
+                    city = chennai,
+                    utcOffsetMinutes = 330
+                ),
+                groom = buildPersonState(
+                    profileName = null,
+                    dt = defaultGroomDt,
+                    city = chennai,
+                    utcOffsetMinutes = 330
+                ),
+                matchStartYear = currentYear
+            )
+        )
+        poruthamState = _poruthamState.asStateFlow()
+
+        // Default Panchangam & Hora state (Chennai today — computed lazily when opened)
+        _panchangamState = MutableStateFlow(
+            PanchangamUiState(
+                selectedDate = nowChennai.copy(hour = 12, minute = 0, second = 0),
+                cityName = chennai.name,
+                latitude = chennai.latitude,
+                longitude = chennai.longitude,
+                ianaTimezone = resolvedTz.ianaTimezone,
+                utcOffsetMinutes = resolvedTz.offsetMinutes,
+                utcOffsetDisplayText = LocationAndTimezoneService.formatUtcOffset(resolvedTz.offsetMinutes)
+            )
+        )
+        panchangamState = _panchangamState.asStateFlow()
+
+        // Conflated off-main-thread scrubber collectors for locked 60/120 FPS drags
+        viewModelScope.launch {
+            birthScrubRequests.conflate().collect { offsetSec ->
+                computeBirthScrubPreview(offsetSec)
+            }
+        }
+        viewModelScope.launch {
+            transitScrubRequests.conflate().collect { offsetDays ->
+                computeTransitScrubPreview(offsetDays)
+            }
+        }
+
         // Load saved profiles strictly on Dispatchers.IO
         viewModelScope.launch(Dispatchers.IO) {
             val savedProfiles = repository.loadProfiles()
             if (savedProfiles.isNotEmpty()) {
                 _chartState.update { it.copy(savedProfiles = savedProfiles.toImmutableList()) }
+                if (_panchangamState.value.hasComputed) {
+                    recomputePanchangamAsync()
+                }
             }
         }
 
         refreshTransits(targetEpochMillis = System.currentTimeMillis(), syncedDateLabel = null)
     }
 
-    // ---- Top App Bar Controls ----
+    // ---- Top App Bar & Drawer Controls ----
 
     fun setAppMode(mode: AppMode) {
         _appModeState.value = mode
+        if (mode == AppMode.PORUTHAM && !_poruthamState.value.hasComputed && !_poruthamState.value.isComputing) {
+            recomputePoruthamAsync()
+        }
+        if (mode == AppMode.PANCHANGAM && !_panchangamState.value.hasComputed && !_panchangamState.value.isComputing) {
+            recomputePanchangamAsync()
+        }
     }
 
     fun setAyanamsa(type: AyanamsaType) {
         _chartState.update { it.copy(ayanamsa = type) }
         recomputeBirthChartAndDashaAsync(resetVargaAndDrishti = false)
+        if (_poruthamState.value.hasComputed) recomputePoruthamAsync()
+        if (_panchangamState.value.hasComputed) recomputePanchangamAsync()
     }
 
     fun setNodeType(type: NodeType) {
         _chartState.update { it.copy(nodeType = type) }
         recomputeBirthChartAndDashaAsync(resetVargaAndDrishti = false)
+        if (_poruthamState.value.hasComputed) recomputePoruthamAsync()
     }
 
     fun toggleTheme(currentlyDark: Boolean) {
@@ -382,6 +592,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 dateTime = nextDt,
                 dateDisplayText = formatDateDisplay(nextDt),
                 timeDisplayText = formatTimeDisplay(nextDt),
+                ageBadgeEn = AgeFormatter.formatAgeBadge(nextDt, AppLanguage.EN),
+                ageBadgeTa = AgeFormatter.formatAgeBadge(nextDt, AppLanguage.TA),
                 courtyardDateTimeText = formatCourtyardDateTime(nextDt),
                 utcOffsetMinutes = nextOffset,
                 utcOffsetDisplayText = LocationAndTimezoneService.formatUtcOffset(nextOffset),
@@ -506,12 +718,18 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         recomputeBirthChartAndDashaAsync(resetVargaAndDrishti = true)
     }
 
-    // ---- Varga & Isolated Graha Drishti ----
+    // ---- Varga, Isolated Graha Drishti, D1 Scrubber & D1 Dasha Spotlight ----
 
     fun selectVarga(varga: VargaType) {
         val currentChart = _chartState.value.chart
         if (varga != VargaType.D1) {
             _drishtiState.value = null
+            if (_dashaSpotlightState.value.isEnabled) {
+                _dashaSpotlightState.value = DashaSpotlightUiState()
+            }
+            if (_scrubberState.value.isExpanded) {
+                _scrubberState.value = D1ScrubberUiState()
+            }
         }
         viewModelScope.launch {
             val (vargaMap, lagnaIdx) = withContext(Dispatchers.Default) {
@@ -530,12 +748,335 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
     fun toggleDrishti(graha: Graha) {
         if (_chartState.value.selectedVarga != VargaType.D1) return
         if (!graha.isPhysicalDrishti) return
-        _drishtiState.update { if (it == graha) null else graha }
+        val next = if (_drishtiState.value == graha) null else graha
+        _drishtiState.value = next
+        if (next != null && _dashaSpotlightState.value.isEnabled) {
+            _dashaSpotlightState.value = DashaSpotlightUiState()
+        }
     }
 
     fun clearDrishti() {
         _drishtiState.value = null
     }
+
+    fun toggleDashaSpotlight() {
+        if (_dashaSpotlightState.value.isEnabled) {
+            _dashaSpotlightState.value = DashaSpotlightUiState()
+            return
+        }
+        // Mutually exclusive with Drishti and forces D1 so highlights never clash
+        _drishtiState.value = null
+        if (_chartState.value.selectedVarga != VargaType.D1) {
+            selectVarga(VargaType.D1)
+        }
+        syncDashaSpotlightAsync(forceEnable = true)
+    }
+
+    fun clearDashaSpotlight() {
+        _dashaSpotlightState.value = DashaSpotlightUiState()
+    }
+
+    private fun syncDashaSpotlightAsync(forceEnable: Boolean = false) {
+        if (!forceEnable && !_dashaSpotlightState.value.isEnabled) return
+        val chart = _chartState.value.chart
+        val dState = _dashaState.value
+        val nowMs = System.currentTimeMillis()
+        viewModelScope.launch {
+            val next = withContext(Dispatchers.Default) {
+                val activePath = dState.dashaLookupSummary
+                    ?: VimshottariDashaEngine.findActiveAntaramPath(dState.dashaTree, nowMs)
+                if (activePath == null) {
+                    DashaSpotlightUiState(isEnabled = true)
+                } else {
+                    val md = activePath.maha.lord
+                    val bd = activePath.bhukti.lord
+                    val ad = activePath.antaram.lord
+                    val mdRasi = chart.byGraha[md]?.rasiIndex ?: 0
+                    val bdRasi = chart.byGraha[bd]?.rasiIndex ?: 0
+                    val (relEn, relTa, relCol) = VargaAndDignityEngine.describeMdBdRelation(mdRasi, bdRasi)
+                    DashaSpotlightUiState(
+                        isEnabled = true,
+                        mdLord = md,
+                        bdLord = bd,
+                        adLord = ad,
+                        mdOwnedRasis = VargaAndDignityEngine.ownedRasis(md).toImmutableSet(),
+                        bdOwnedRasis = VargaAndDignityEngine.ownedRasis(bd).toImmutableSet(),
+                        relationLabelEn = relEn,
+                        relationLabelTa = relTa,
+                        relationColorHex = relCol
+                    )
+                }
+            }
+            _dashaSpotlightState.value = next
+        }
+    }
+
+    fun toggleScrubberExpanded() {
+        val cur = _scrubberState.value
+        if (cur.isExpanded) {
+            _scrubberState.value = D1ScrubberUiState()
+            return
+        }
+        if (_chartState.value.selectedVarga != VargaType.D1) {
+            selectVarga(VargaType.D1)
+        }
+        _scrubberState.value = D1ScrubberUiState(isExpanded = true, mode = ScrubberMode.BIRTH_OFFSET)
+        birthScrubRequests.tryEmit(0)
+    }
+
+    fun setScrubberMode(mode: ScrubberMode) {
+        val cur = _scrubberState.value
+        if (cur.mode == mode) return
+        if (mode == ScrubberMode.TRANSIT_MOTION) {
+            _overlayTransitsState.value = true
+            _scrubberState.update {
+                it.copy(
+                    mode = ScrubberMode.TRANSIT_MOTION,
+                    birthOffsetSeconds = 0,
+                    previewBodiesByRasi = emptyImmutableMap(),
+                    previewLagnaRasiIndex = null,
+                    lagnaSignChanged = false
+                )
+            }
+            transitScrubRequests.tryEmit(cur.transitOffsetDays)
+        } else {
+            _scrubberState.update {
+                it.copy(
+                    mode = ScrubberMode.BIRTH_OFFSET,
+                    scrubbedOverlayByRasi = emptyImmutableMap(),
+                    hasExactHit = false,
+                    exactHitEn = null,
+                    exactHitTa = null
+                )
+            }
+            birthScrubRequests.tryEmit(cur.birthOffsetSeconds)
+        }
+    }
+
+    fun updateBirthScrubOffsetSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(-1800, 1800)
+        _scrubberState.update { it.copy(birthOffsetSeconds = clamped) }
+        birthScrubRequests.tryEmit(clamped)
+    }
+
+    fun stepBirthScrubOffsetSeconds(deltaSeconds: Int) {
+        updateBirthScrubOffsetSeconds(_scrubberState.value.birthOffsetSeconds + deltaSeconds)
+    }
+
+    fun resetBirthScrubOffset() {
+        updateBirthScrubOffsetSeconds(0)
+    }
+
+    fun applyBirthScrubOffset() {
+        val offsetSec = _scrubberState.value.birthOffsetSeconds
+        if (offsetSec == 0) return
+        val cur = _chartState.value
+        val baseEpoch = LocationAndTimezoneService.localToEpochMillis(cur.dateTime, cur.utcOffsetMinutes)
+        val shiftedEpoch = baseEpoch + offsetSec * 1000L
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = shiftedEpoch + cur.utcOffsetMinutes * 60_000L
+        }
+        val nextDt = LocalDateTimeParts(
+            year = cal.get(Calendar.YEAR),
+            month = cal.get(Calendar.MONTH) + 1,
+            day = cal.get(Calendar.DAY_OF_MONTH),
+            hour = cal.get(Calendar.HOUR_OF_DAY),
+            minute = cal.get(Calendar.MINUTE),
+            second = cal.get(Calendar.SECOND)
+        )
+        _scrubberState.update {
+            it.copy(
+                birthOffsetSeconds = 0,
+                previewBodiesByRasi = emptyImmutableMap(),
+                previewLagnaRasiIndex = null,
+                lagnaSignChanged = false
+            )
+        }
+        applyDateTimeChange(nextDt)
+    }
+
+    fun updateTransitScrubOffsetDays(days: Int) {
+        val clamped = days.coerceIn(-1825, 1825)
+        if (!_overlayTransitsState.value) _overlayTransitsState.value = true
+        _scrubberState.update { it.copy(transitOffsetDays = clamped) }
+        transitScrubRequests.tryEmit(clamped)
+    }
+
+    fun stepTransitScrubOffsetDays(deltaDays: Int) {
+        updateTransitScrubOffsetDays(_scrubberState.value.transitOffsetDays + deltaDays)
+    }
+
+    fun resetTransitScrubToToday() {
+        updateTransitScrubOffsetDays(0)
+    }
+
+    private suspend fun computeBirthScrubPreview(offsetSeconds: Int) {
+        val cState = _chartState.value
+        val result = withContext(Dispatchers.Default) {
+            val baseEpoch = LocationAndTimezoneService.localToEpochMillis(cState.dateTime, cState.utcOffsetMinutes)
+            val targetEpoch = baseEpoch + offsetSeconds * 1000L
+            val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                timeInMillis = targetEpoch + cState.utcOffsetMinutes * 60_000L
+            }
+            val dtText = "%02d/%02d/%04d %02d:%02d:%02d".format(
+                Locale.US,
+                cal.get(Calendar.DAY_OF_MONTH),
+                cal.get(Calendar.MONTH) + 1,
+                cal.get(Calendar.YEAR),
+                cal.get(Calendar.HOUR_OF_DAY),
+                cal.get(Calendar.MINUTE),
+                cal.get(Calendar.SECOND)
+            )
+            val previewChart = if (offsetSeconds == 0) {
+                cState.chart
+            } else {
+                EphemerisEngine.calculateChart(
+                    epochMillis = targetEpoch,
+                    latDeg = cState.latitude,
+                    lonDeg = cState.longitude,
+                    ayanamsaType = cState.ayanamsa,
+                    nodeType = cState.nodeType
+                )
+            }
+            val (vargaMap, lagnaIdx) = if (offsetSeconds == 0) {
+                emptyImmutableMap<Int, ImmutableList<PlanetaryPosition>>() to null
+            } else {
+                val pair = computeVargaDistribution(previewChart, VargaType.D1)
+                pair.first to pair.second
+            }
+            val bal = VimshottariDashaEngine.buildTree(targetEpoch, previewChart.moon.siderealLongitude).balanceAtBirth
+            val lagna = previewChart.lagna
+            val moon = previewChart.moon
+            ScrubBirthBundle(
+                bodiesByRasi = vargaMap,
+                lagnaRasiIdx = lagnaIdx,
+                lagnaChanged = offsetSeconds != 0 && lagna.rasiIndex != cState.chart.lagna.rasiIndex,
+                lagnaEn = "${lagna.rasi.enName} ${lagna.formatCompactDeg()}",
+                lagnaTa = "${lagna.rasi.taName} ${lagna.formatCompactDeg()}",
+                moonEn = "${moon.rasi.enName} ${moon.formatCompactDeg()} • ${moon.nakshatra.enName} (${moon.pada})",
+                moonTa = "${moon.rasi.taName} ${moon.formatCompactDeg()} • ${moon.nakshatra.taName} (${moon.pada})",
+                dashaBalEn = "${bal.lord.enName} ${bal.years}y ${bal.months}m ${bal.days}d",
+                dashaBalTa = "${bal.lord.taName} ${bal.years}ஆ ${bal.months}மா ${bal.days}நா",
+                dtText = dtText
+            )
+        }
+        _scrubberState.update { cur ->
+            if (!cur.isExpanded || cur.mode != ScrubberMode.BIRTH_OFFSET) return@update cur
+            cur.copy(
+                previewBodiesByRasi = result.bodiesByRasi,
+                previewLagnaRasiIndex = result.lagnaRasiIdx,
+                lagnaSignChanged = result.lagnaChanged,
+                previewLagnaTextEn = result.lagnaEn,
+                previewLagnaTextTa = result.lagnaTa,
+                previewMoonTextEn = result.moonEn,
+                previewMoonTextTa = result.moonTa,
+                previewDashaBalEn = result.dashaBalEn,
+                previewDashaBalTa = result.dashaBalTa,
+                previewDateTimeText = result.dtText
+            )
+        }
+    }
+
+    private suspend fun computeTransitScrubPreview(offsetDays: Int) {
+        val cState = _chartState.value
+        val natalChart = cState.chart
+        val ayan = cState.ayanamsa
+        val node = cState.nodeType
+        val utcOff = cState.utcOffsetMinutes
+
+        val result = withContext(Dispatchers.Default) {
+            val targetMs = System.currentTimeMillis() + offsetDays.toLong() * 86_400_000L
+            val jdUt = EphemerisEngine.epochMillisToJulianDayUt(targetMs)
+            val jdTt = EphemerisEngine.julianDayTtFromUt(jdUt)
+            val ayanDeg = EphemerisEngine.ayanamsaDegrees(jdTt, ayan)
+            val deltaPsi = EphemerisEngine.computeNutationDeltaPsiDeg(jdTt)
+
+            val rahuTrop = EphemerisEngine.grahaTropicalLongitude(Graha.RAHU, jdTt, node)
+            val ketuTrop = EphemerisEngine.normalize360(rahuTrop + 180.0)
+            val rahuRetro = EphemerisEngine.isRetrograde(Graha.RAHU, jdTt, node, rahuTrop)
+
+            val overlayPositions = ArrayList<PlanetaryPosition>(5)
+            for (g in Graha.OVERLAY_TRANSITS) {
+                val trop = when (g) {
+                    Graha.RAHU -> rahuTrop
+                    Graha.KETU -> ketuTrop
+                    else -> EphemerisEngine.grahaTropicalLongitudeFast(g, jdTt, node, deltaPsi)
+                }
+                val retro = when (g) {
+                    Graha.RAHU, Graha.KETU -> rahuRetro
+                    else -> EphemerisEngine.isRetrograde(g, jdTt, node, trop)
+                }
+                overlayPositions += EphemerisEngine.buildPosition(g, trop, ayanDeg, retro)
+            }
+            val grouped = overlayPositions
+                .groupBy { it.rasiIndex }
+                .mapValues { (_, list) -> list.toImmutableList() }
+                .toImmutableMap()
+
+            // Detect ±1.0° Exact Hit against any Natal Planet or Natal Lagna
+            var bestOrb = 1.0001
+            var hitTransit: Graha? = null
+            var hitNatal: Graha? = null
+            for (tPos in overlayPositions) {
+                for (nPos in natalChart.positions) {
+                    val orb = abs(EphemerisEngine.wrappedAngleDelta(tPos.siderealLongitude, nPos.siderealLongitude))
+                    if (orb <= 1.0 && orb < bestOrb) {
+                        bestOrb = orb
+                        hitTransit = tPos.graha
+                        hitNatal = nPos.graha
+                    }
+                }
+            }
+            val hitEn = if (hitTransit != null && hitNatal != null) {
+                "${hitTransit.enTransitCode} ↔ ${hitNatal.enName} (${"%.2f".format(Locale.US, bestOrb)}°)"
+            } else null
+            val hitTa = if (hitTransit != null && hitNatal != null) {
+                "${hitTransit.taTransitCode} ↔ ${hitNatal.taName} (${"%.2f".format(Locale.US, bestOrb)}°)"
+            } else null
+
+            ScrubTransitBundle(
+                targetMs = targetMs,
+                dateText = formatTimestampShort(targetMs, utcOff),
+                overlayMap = grouped,
+                hasHit = hitTransit != null,
+                hitEn = hitEn,
+                hitTa = hitTa
+            )
+        }
+        _scrubberState.update { cur ->
+            if (!cur.isExpanded || cur.mode != ScrubberMode.TRANSIT_MOTION) return@update cur
+            cur.copy(
+                transitTargetEpochMillis = result.targetMs,
+                transitDateText = result.dateText,
+                scrubbedOverlayByRasi = result.overlayMap,
+                hasExactHit = result.hasHit,
+                exactHitEn = result.hitEn,
+                exactHitTa = result.hitTa
+            )
+        }
+    }
+
+    private data class ScrubBirthBundle(
+        val bodiesByRasi: ImmutableMap<Int, ImmutableList<PlanetaryPosition>>,
+        val lagnaRasiIdx: Int?,
+        val lagnaChanged: Boolean,
+        val lagnaEn: String,
+        val lagnaTa: String,
+        val moonEn: String,
+        val moonTa: String,
+        val dashaBalEn: String,
+        val dashaBalTa: String,
+        val dtText: String
+    )
+
+    private data class ScrubTransitBundle(
+        val targetMs: Long,
+        val dateText: String,
+        val overlayMap: ImmutableMap<Int, ImmutableList<PlanetaryPosition>>,
+        val hasHit: Boolean,
+        val hitEn: String?,
+        val hitTa: String?
+    )
 
     // ---- Transits (Gochara / Peyarchi — Memoized by (epochDay, ayanamsa, nodeType)) ----
 
@@ -724,6 +1265,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                     flatVisibleRows = flat
                 )
             }
+            syncDashaSpotlightAsync()
         }
         resetTransitsToToday()
     }
@@ -801,6 +1343,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
             if (isCustomLookup && formattedDateLabel != null) {
                 refreshTransits(targetEpochMillis = targetMillis, syncedDateLabel = formattedDateLabel)
             }
+            syncDashaSpotlightAsync()
         }
     }
 
@@ -871,6 +1414,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 dateTime = profile.dateTime,
                 dateDisplayText = formatDateDisplay(profile.dateTime),
                 timeDisplayText = formatTimeDisplay(profile.dateTime),
+                ageBadgeEn = AgeFormatter.formatAgeBadge(profile.dateTime, AppLanguage.EN),
+                ageBadgeTa = AgeFormatter.formatAgeBadge(profile.dateTime, AppLanguage.TA),
                 courtyardDateTimeText = formatCourtyardDateTime(profile.dateTime),
                 courtyardCoordsText = formatCoordsDisplay(profile.latitude, profile.longitude),
                 utcOffsetMinutes = profile.utcOffsetMinutes,
@@ -947,6 +1492,107 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun backupProfilesToUri(context: Context, uri: Uri) {
+        val profiles = _chartState.value.savedProfiles.items
+        val lang = _appearanceState.value.language
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val json = repository.serializeProfilesForBackup(profiles)
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: throw IllegalStateException("Unable to open destination file.")
+                    profiles.size
+                }
+            }
+            result.fold(
+                onSuccess = { count ->
+                    _chartState.update {
+                        it.copy(
+                            snackbarMessage = BilingualStrings.t(
+                                lang,
+                                "Backed up $count profile${if (count == 1) "" else "s"} to JSON",
+                                "$count ஜாதகங்கள் JSON காப்புப்பிரதி எடுக்கப்பட்டன"
+                            )
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _chartState.update {
+                        it.copy(
+                            snackbarMessage = BilingualStrings.t(
+                                lang,
+                                "Backup failed: ${err.message ?: "Unable to write file"}",
+                                "காப்புப்பிரதி தோல்வி: ${err.message ?: "கோப்பு பிழை"}"
+                            )
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun restoreProfilesFromUri(context: Context, uri: Uri) {
+        val lang = _appearanceState.value.language
+        val existing = _chartState.value.savedProfiles.items
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val rawText = context.contentResolver.openInputStream(uri)?.use { input ->
+                        input.bufferedReader(Charsets.UTF_8).readText()
+                    } ?: throw IllegalStateException("Unable to read selected file.")
+                    val imported = repository.parseBackupJson(rawText)
+                    val mergeResult = repository.mergeProfiles(existing, imported)
+                    if (mergeResult.addedCount > 0) {
+                        repository.saveProfiles(mergeResult.merged)
+                    }
+                    mergeResult
+                }
+            }
+            result.fold(
+                onSuccess = { merge ->
+                    val msg = if (merge.addedCount == 0 && merge.skippedDuplicates > 0) {
+                        BilingualStrings.t(
+                            lang,
+                            "All ${merge.skippedDuplicates} profiles already exist (0 duplicates added)",
+                            "அனைத்து ${merge.skippedDuplicates} ஜாதகங்களும் ஏற்கனவே உள்ளன"
+                        )
+                    } else if (merge.skippedDuplicates > 0) {
+                        BilingualStrings.t(
+                            lang,
+                            "Restored ${merge.addedCount} new profile${if (merge.addedCount == 1) "" else "s"} (${merge.skippedDuplicates} duplicates skipped)",
+                            "${merge.addedCount} புதிய ஜாதகங்கள் மீட்டெடுக்கப்பட்டன (${merge.skippedDuplicates} நகல்கள் தவிர்க்கப்பட்டன)"
+                        )
+                    } else {
+                        BilingualStrings.t(
+                            lang,
+                            "Restored ${merge.addedCount} profile${if (merge.addedCount == 1) "" else "s"} from JSON",
+                            "${merge.addedCount} ஜாதகங்கள் JSON இலிருந்து மீட்டெடுக்கப்பட்டன"
+                        )
+                    }
+                    _chartState.update {
+                        it.copy(
+                            savedProfiles = merge.merged.toImmutableList(),
+                            snackbarMessage = msg
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _chartState.update {
+                        it.copy(
+                            snackbarMessage = BilingualStrings.t(
+                                lang,
+                                "Restore failed: ${err.message ?: "Invalid JSON backup file"}",
+                                "மீட்டெடுப்பு தோல்வி: தவறான JSON கோப்பு"
+                            )
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     fun applyDeepLink(uri: Uri?) {
         val parsed = ProfileRepository.parseDeepLink(uri) ?: return
         val iana = parsed.ianaTimezone ?: LocationAndTimezoneService.offlineTimezoneForCoordinates(
@@ -961,6 +1607,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 dateTime = parsed.dateTime,
                 dateDisplayText = formatDateDisplay(parsed.dateTime),
                 timeDisplayText = formatTimeDisplay(parsed.dateTime),
+                ageBadgeEn = AgeFormatter.formatAgeBadge(parsed.dateTime, AppLanguage.EN),
+                ageBadgeTa = AgeFormatter.formatAgeBadge(parsed.dateTime, AppLanguage.TA),
                 courtyardDateTimeText = formatCourtyardDateTime(parsed.dateTime),
                 courtyardCoordsText = formatCoordsDisplay(parsed.latitude, parsed.longitude),
                 cityName = parsed.cityName ?: "Shared Location",
@@ -1161,6 +1809,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 dateTime = localParts,
                 dateDisplayText = formatDateDisplay(localParts),
                 timeDisplayText = formatTimeDisplay(localParts),
+                ageBadgeEn = AgeFormatter.formatAgeBadge(localParts, AppLanguage.EN),
+                ageBadgeTa = AgeFormatter.formatAgeBadge(localParts, AppLanguage.TA),
                 courtyardDateTimeText = formatCourtyardDateTime(localParts),
                 courtyardCoordsText = formatCoordsDisplay(loc.latitude, loc.longitude),
                 cityName = loc.name,
@@ -1179,6 +1829,274 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         }
         resetDashaExpansionState(clearInputField = true)
         recomputeBirthChartAndDashaAsync(resetVargaAndDrishti = true)
+    }
+
+    // ---- Mode 3: Lagna & Dasha Match (Porutham — Strictly Dispatchers.Default) ----
+
+    fun loadSavedProfileIntoPorutham(isBride: Boolean, profile: SavedProfile) {
+        val nextPerson = PoruthamPersonState(
+            profileName = profile.name,
+            dateTime = profile.dateTime,
+            dateDisplayText = formatDateDisplay(profile.dateTime),
+            timeDisplayText = formatTimeDisplay(profile.dateTime),
+            ageBadgeEn = AgeFormatter.formatAgeBadge(profile.dateTime, AppLanguage.EN),
+            ageBadgeTa = AgeFormatter.formatAgeBadge(profile.dateTime, AppLanguage.TA),
+            cityName = profile.cityName,
+            latitude = profile.latitude,
+            longitude = profile.longitude,
+            ianaTimezone = profile.ianaTimezone,
+            utcOffsetMinutes = profile.utcOffsetMinutes,
+            utcOffsetDisplayText = LocationAndTimezoneService.formatUtcOffset(profile.utcOffsetMinutes)
+        )
+        _poruthamState.update {
+            if (isBride) it.copy(bride = nextPerson) else it.copy(groom = nextPerson)
+        }
+        recomputePoruthamAsync()
+    }
+
+    fun updatePoruthamDate(isBride: Boolean, year: Int, month: Int, day: Int) {
+        val person = if (isBride) _poruthamState.value.bride else _poruthamState.value.groom
+        val safeDay = day.coerceIn(1, LocationAndTimezoneService.maxDaysInMonth(year, month))
+        val nextDt = person.dateTime.copy(year = year, month = month, day = safeDay)
+        val resolved = LocationAndTimezoneService.computeHistoricalOffset(person.ianaTimezone, nextDt)
+        val updated = person.copy(
+            profileName = null,
+            dateTime = nextDt,
+            dateDisplayText = formatDateDisplay(nextDt),
+            ageBadgeEn = AgeFormatter.formatAgeBadge(nextDt, AppLanguage.EN),
+            ageBadgeTa = AgeFormatter.formatAgeBadge(nextDt, AppLanguage.TA),
+            utcOffsetMinutes = resolved.offsetMinutes,
+            utcOffsetDisplayText = LocationAndTimezoneService.formatUtcOffset(resolved.offsetMinutes)
+        )
+        _poruthamState.update {
+            if (isBride) it.copy(bride = updated) else it.copy(groom = updated)
+        }
+        recomputePoruthamAsync()
+    }
+
+    fun updatePoruthamTime(isBride: Boolean, hour: Int, minute: Int, second: Int) {
+        val person = if (isBride) _poruthamState.value.bride else _poruthamState.value.groom
+        val nextDt = person.dateTime.copy(
+            hour = hour.coerceIn(0, 23),
+            minute = minute.coerceIn(0, 59),
+            second = second.coerceIn(0, 59)
+        )
+        val updated = person.copy(
+            profileName = null,
+            dateTime = nextDt,
+            timeDisplayText = formatTimeDisplay(nextDt)
+        )
+        _poruthamState.update {
+            if (isBride) it.copy(bride = updated) else it.copy(groom = updated)
+        }
+        recomputePoruthamAsync()
+    }
+
+    fun selectPoruthamCity(isBride: Boolean, city: CityLocation) {
+        val person = if (isBride) _poruthamState.value.bride else _poruthamState.value.groom
+        val resolved = LocationAndTimezoneService.computeHistoricalOffset(city.ianaTimezone, person.dateTime)
+        val updated = person.copy(
+            profileName = null,
+            cityName = city.name,
+            latitude = city.latitude,
+            longitude = city.longitude,
+            ianaTimezone = resolved.ianaTimezone,
+            utcOffsetMinutes = resolved.offsetMinutes,
+            utcOffsetDisplayText = LocationAndTimezoneService.formatUtcOffset(resolved.offsetMinutes)
+        )
+        _poruthamState.update {
+            if (isBride) it.copy(bride = updated) else it.copy(groom = updated)
+        }
+        recomputePoruthamAsync()
+    }
+
+    fun swapPoruthamCharts() {
+        _poruthamState.update {
+            it.copy(bride = it.groom, groom = it.bride)
+        }
+        recomputePoruthamAsync()
+    }
+
+    fun updatePoruthamStartYear(year: Int) {
+        val clamped = year.coerceIn(1980, 2060)
+        if (clamped == _poruthamState.value.matchStartYear) return
+        _poruthamState.update { it.copy(matchStartYear = clamped) }
+        recomputePoruthamAsync()
+    }
+
+    fun togglePoruthamSideBySideCharts() {
+        _poruthamState.update { it.copy(showSideBySideCharts = !it.showSideBySideCharts) }
+    }
+
+    private fun recomputePoruthamAsync() {
+        poruthamJob?.cancel()
+        val pState = _poruthamState.value
+        val cState = _chartState.value
+        val ayan = cState.ayanamsa
+        val node = cState.nodeType
+        val brideIn = pState.bride
+        val groomIn = pState.groom
+        val startYear = pState.matchStartYear
+
+        poruthamJob = viewModelScope.launch {
+            _poruthamState.update { it.copy(isComputing = true) }
+            val computed = withContext(Dispatchers.Default) {
+                val brideEpoch = LocationAndTimezoneService.localToEpochMillis(brideIn.dateTime, brideIn.utcOffsetMinutes)
+                val groomEpoch = LocationAndTimezoneService.localToEpochMillis(groomIn.dateTime, groomIn.utcOffsetMinutes)
+                val brideChart = EphemerisEngine.calculateChart(
+                    epochMillis = brideEpoch,
+                    latDeg = brideIn.latitude,
+                    lonDeg = brideIn.longitude,
+                    ayanamsaType = ayan,
+                    nodeType = node
+                )
+                val groomChart = EphemerisEngine.calculateChart(
+                    epochMillis = groomEpoch,
+                    latDeg = groomIn.latitude,
+                    lonDeg = groomIn.longitude,
+                    ayanamsaType = ayan,
+                    nodeType = node
+                )
+                val brideDasha = VimshottariDashaEngine.buildTree(brideEpoch, brideChart.moon.siderealLongitude)
+                val groomDasha = VimshottariDashaEngine.buildTree(groomEpoch, groomChart.moon.siderealLongitude)
+                val (brideD1Map, brideLagnaIdx) = computeVargaDistribution(brideChart, VargaType.D1)
+                val (groomD1Map, groomLagnaIdx) = computeVargaDistribution(groomChart, VargaType.D1)
+                val analysis = PoruthamEngine.analyze(
+                    brideChart = brideChart,
+                    brideDashaTree = brideDasha,
+                    groomChart = groomChart,
+                    groomDashaTree = groomDasha,
+                    matchStartYear = startYear
+                )
+                ComputedPoruthamBundle(
+                    brideChart = brideChart,
+                    brideD1 = brideD1Map,
+                    brideLagnaIdx = brideLagnaIdx,
+                    groomChart = groomChart,
+                    groomD1 = groomD1Map,
+                    groomLagnaIdx = groomLagnaIdx,
+                    analysis = analysis
+                )
+            }
+
+            _poruthamState.update { cur ->
+                cur.copy(
+                    bride = cur.bride.copy(
+                        chart = computed.brideChart,
+                        d1BodiesByRasi = computed.brideD1,
+                        lagnaRasiIndex = computed.brideLagnaIdx
+                    ),
+                    groom = cur.groom.copy(
+                        chart = computed.groomChart,
+                        d1BodiesByRasi = computed.groomD1,
+                        lagnaRasiIndex = computed.groomLagnaIdx
+                    ),
+                    isComputing = false,
+                    hasComputed = true,
+                    analysis = computed.analysis,
+                    clashChecks = computed.analysis.clashChecks.toImmutableList(),
+                    timelineSegments = computed.analysis.timelineSegments.toImmutableList(),
+                    asymmetricClashes = computed.analysis.asymmetricClashes.toImmutableList(),
+                    doubleChallengingWindows = computed.analysis.doubleChallengingWindows.toImmutableList(),
+                    dashaSandhiOverlaps = computed.analysis.dashaSandhiOverlaps.toImmutableList()
+                )
+            }
+        }
+    }
+
+    private data class ComputedPoruthamBundle(
+        val brideChart: ChartCalculation,
+        val brideD1: ImmutableMap<Int, ImmutableList<PlanetaryPosition>>,
+        val brideLagnaIdx: Int,
+        val groomChart: ChartCalculation,
+        val groomD1: ImmutableMap<Int, ImmutableList<PlanetaryPosition>>,
+        val groomLagnaIdx: Int,
+        val analysis: PoruthamAnalysis
+    )
+
+    // ---- Drawer Screen #2: Panchangam & Hora (Strictly Dispatchers.Default) ----
+
+    fun stepPanchangamDay(deltaDays: Int) {
+        val next = PanchangamEngine.shiftDateByDays(_panchangamState.value.selectedDate, deltaDays)
+        _panchangamState.update { it.copy(selectedDate = next) }
+        recomputePanchangamAsync()
+    }
+
+    fun setPanchangamToday() {
+        val tz = _panchangamState.value.ianaTimezone
+        val today = LocationAndTimezoneService.nowInTimezone(tz).copy(hour = 12, minute = 0, second = 0)
+        val resolved = LocationAndTimezoneService.computeHistoricalOffset(tz, today)
+        _panchangamState.update {
+            it.copy(
+                selectedDate = today,
+                utcOffsetMinutes = resolved.offsetMinutes,
+                utcOffsetDisplayText = LocationAndTimezoneService.formatUtcOffset(resolved.offsetMinutes)
+            )
+        }
+        recomputePanchangamAsync()
+    }
+
+    fun setPanchangamDate(year: Int, month: Int, day: Int) {
+        val safeDay = day.coerceIn(1, LocationAndTimezoneService.maxDaysInMonth(year, month))
+        val next = LocalDateTimeParts(year, month, safeDay, 12, 0, 0)
+        val resolved = LocationAndTimezoneService.computeHistoricalOffset(_panchangamState.value.ianaTimezone, next)
+        _panchangamState.update {
+            it.copy(
+                selectedDate = next,
+                utcOffsetMinutes = resolved.offsetMinutes,
+                utcOffsetDisplayText = LocationAndTimezoneService.formatUtcOffset(resolved.offsetMinutes)
+            )
+        }
+        recomputePanchangamAsync()
+    }
+
+    fun selectPanchangamCity(city: CityLocation) {
+        val dt = _panchangamState.value.selectedDate
+        val resolved = LocationAndTimezoneService.computeHistoricalOffset(city.ianaTimezone, dt)
+        _panchangamState.update {
+            it.copy(
+                cityName = city.name,
+                latitude = city.latitude,
+                longitude = city.longitude,
+                ianaTimezone = resolved.ianaTimezone,
+                utcOffsetMinutes = resolved.offsetMinutes,
+                utcOffsetDisplayText = LocationAndTimezoneService.formatUtcOffset(resolved.offsetMinutes)
+            )
+        }
+        recomputePanchangamAsync()
+    }
+
+    fun togglePanchangamHoraExpanded() {
+        _panchangamState.update { it.copy(isHoraListExpanded = !it.isHoraListExpanded) }
+    }
+
+    private fun recomputePanchangamAsync() {
+        panchangamJob?.cancel()
+        val pState = _panchangamState.value
+        val ayan = _chartState.value.ayanamsa
+        val saved = _chartState.value.savedProfiles.items
+
+        panchangamJob = viewModelScope.launch {
+            _panchangamState.update { it.copy(isComputing = true) }
+            val snap = withContext(Dispatchers.Default) {
+                PanchangamEngine.computePanchangam(
+                    date = pState.selectedDate,
+                    latDeg = pState.latitude,
+                    lonDeg = pState.longitude,
+                    utcOffsetMinutes = pState.utcOffsetMinutes,
+                    ayanamsaType = ayan,
+                    savedProfiles = saved,
+                    nowEpochMillis = System.currentTimeMillis()
+                )
+            }
+            _panchangamState.update {
+                it.copy(
+                    isComputing = false,
+                    hasComputed = true,
+                    snapshot = snap
+                )
+            }
+        }
     }
 
     // ---- Native PNG & 2-Page A4 PDF Export (Off-Main-Thread Default/IO) ----
@@ -1290,7 +2208,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 )
                 val nextDasha = VimshottariDashaEngine.buildTree(epochMs, nextChart.moon.siderealLongitude)
                 val (vargaMap, lagnaIdx) = computeVargaDistribution(nextChart, targetVarga)
-                val formattedPos = formatPositionRows(nextChart)
+                val (formattedPos, parivartanaPairs) = formatPositionRowsAndParivartana(nextChart)
                 val ayanText = formatAyanamsaDeg(nextChart.ayanamsaDeg)
                 val flatRows = flattenDashaTree(
                     tree = nextDasha,
@@ -1302,13 +2220,14 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                     utcOffsetMinutes = offsetMin,
                     nowMs = nowMs
                 )
-                ComputedChartBundle(nextChart, formattedPos, ayanText, nextDasha, flatRows, vargaMap, lagnaIdx)
+                ComputedChartBundle(nextChart, formattedPos, parivartanaPairs, ayanText, nextDasha, flatRows, vargaMap, lagnaIdx)
             }
 
             _chartState.update {
                 it.copy(
                     chart = result.chart,
                     formattedPositions = result.formattedPositions,
+                    parivartanaPairs = result.parivartanaPairs,
                     ayanamsaDisplayText = result.ayanamsaText,
                     selectedVarga = targetVarga,
                     vargaBodiesByRasi = result.vargaBodiesByRasi,
@@ -1321,6 +2240,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                     flatVisibleRows = result.flatDashaRows
                 )
             }
+
+            syncDashaSpotlightAsync()
 
             val tState = _transitsState.value
             val transitTarget = tState.gocharaSnapshot?.targetEpochMillis ?: System.currentTimeMillis()
@@ -1341,6 +2262,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
     private data class ComputedChartBundle(
         val chart: ChartCalculation,
         val formattedPositions: ImmutableList<FormattedPositionRow>,
+        val parivartanaPairs: ImmutableList<Pair<Graha, Graha>>,
         val ayanamsaText: String,
         val dashaTree: VimshottariTree,
         val flatDashaRows: ImmutableList<FlatDashaRow>,
@@ -1373,6 +2295,26 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
             return grouped to lagnaIdx
         }
 
+        private fun buildPersonState(
+            profileName: String?,
+            dt: LocalDateTimeParts,
+            city: CityLocation,
+            utcOffsetMinutes: Int
+        ): PoruthamPersonState = PoruthamPersonState(
+            profileName = profileName,
+            dateTime = dt,
+            dateDisplayText = formatDateDisplay(dt),
+            timeDisplayText = formatTimeDisplay(dt),
+            ageBadgeEn = AgeFormatter.formatAgeBadge(dt, AppLanguage.EN),
+            ageBadgeTa = AgeFormatter.formatAgeBadge(dt, AppLanguage.TA),
+            cityName = city.name,
+            latitude = city.latitude,
+            longitude = city.longitude,
+            ianaTimezone = city.ianaTimezone,
+            utcOffsetMinutes = utcOffsetMinutes,
+            utcOffsetDisplayText = LocationAndTimezoneService.formatUtcOffset(utcOffsetMinutes)
+        )
+
         private fun formatDateDisplay(dt: LocalDateTimeParts): String =
             "%02d/%02d/%04d".format(Locale.US, dt.day, dt.month, dt.year)
 
@@ -1388,14 +2330,29 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         private fun formatAyanamsaDeg(deg: Double): String =
             "%.2f°".format(Locale.US, deg)
 
-        private fun formatPositionRows(chart: ChartCalculation): ImmutableList<FormattedPositionRow> =
-            chart.positions.map { pos ->
+        private fun formatPositionRowsAndParivartana(
+            chart: ChartCalculation
+        ): Pair<ImmutableList<FormattedPositionRow>, ImmutableList<Pair<Graha, Graha>>> {
+            val sunLon = chart.byGraha.getValue(Graha.SUN).siderealLongitude
+            val pairs = VargaAndDignityEngine.computeParivartanaPairs(chart)
+            val parivartanaSet = HashSet<Graha>(pairs.size * 2).apply {
+                for ((a, b) in pairs) {
+                    add(a)
+                    add(b)
+                }
+            }
+            val rows = chart.positions.map { pos ->
                 FormattedPositionRow(
                     position = pos,
                     dmsText = pos.formatDms(),
-                    padaText = pos.pada.toString()
+                    padaText = pos.pada.toString(),
+                    isCombust = VargaAndDignityEngine.isCombust(pos, sunLon),
+                    isVargottama = VargaAndDignityEngine.isVargottama(pos),
+                    isParivartana = pos.graha in parivartanaSet
                 )
             }.toImmutableList()
+            return rows to pairs.toImmutableList()
+        }
 
         private fun formatTransitCards(
             cards: List<TransitCardData>,

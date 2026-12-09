@@ -13,6 +13,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import com.example.astro.AppLanguage
 import com.example.data.ThemePalette
 import com.example.data.ThemePreference
@@ -123,8 +125,18 @@ fun ThirukanidhaTheme(
     }
 
     val typography = remember(language) { buildJyotishTypography(language) }
+    val currentDensity = LocalDensity.current
+    val clampedDensity = remember(currentDensity) {
+        Density(
+            density = currentDensity.density,
+            fontScale = currentDensity.fontScale.coerceIn(0.85f, 1.10f)
+        )
+    }
 
-    CompositionLocalProvider(LocalJyotishColors provides extended) {
+    CompositionLocalProvider(
+        LocalJyotishColors provides extended,
+        LocalDensity provides clampedDensity
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = typography,

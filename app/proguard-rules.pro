@@ -35,6 +35,22 @@
 -keep class com.example.astro.TimeMachineMatch { *; }
 -keep class com.example.astro.TimeMachineSearchResult { *; }
 -keep class com.example.astro.ElongationWarning { *; }
+-keep class com.example.astro.LagnaSignature { *; }
+-keep class com.example.astro.AspectClashEvaluation { *; }
+-keep class com.example.astro.RatedMahadasha { *; }
+-keep class com.example.astro.ParallelTimelineSegment { *; }
+-keep class com.example.astro.FlaggedDashaWindow { *; }
+-keep class com.example.astro.DashaSandhiOverlap { *; }
+-keep class com.example.astro.ActiveDashaBrief { *; }
+-keep class com.example.astro.PoruthamAnalysis { *; }
+-keep class com.example.astro.TamilSolarDateInfo { *; }
+-keep class com.example.astro.PanchangamLimbEntry { *; }
+-keep class com.example.astro.VratamTag { *; }
+-keep class com.example.astro.DailyTimingSlot { *; }
+-keep class com.example.astro.HoraSlot { *; }
+-keep class com.example.astro.ChandrashtamaInfo { *; }
+-keep class com.example.astro.PanchangamSnapshot { *; }
+-keep class com.example.astro.VargaAndDignityEngine$MutualFriendship { *; }
 -keep enum com.example.astro.** {
     public static **[] values();
     public static ** valueOf(java.lang.String);

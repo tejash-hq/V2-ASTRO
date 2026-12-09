@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -120,7 +121,9 @@ class DateMaskVisualTransformation : VisualTransformation {
 @Composable
 fun VimshottariDashaHeaderCard(
     state: DashaUiState,
+    isSpotlightEnabled: Boolean,
     lang: AppLanguage,
+    onToggleSpotlight: () -> Unit,
     onJumpToCurrent: () -> Unit,
     onLookupSubmit: (String) -> Unit,
     onClearLookup: () -> Unit,
@@ -176,27 +179,70 @@ fun VimshottariDashaHeaderCard(
                     }
                 }
 
-                OutlinedButton(
-                    onClick = onJumpToCurrent,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    border = BorderStroke(1.dp, colors.accentIndigo.copy(alpha = 0.65f)),
-                    modifier = Modifier
-                        .height(34.dp)
-                        .testTag("jump_current_dasha_button")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.MyLocation,
-                        contentDescription = null,
-                        tint = colors.accentIndigo,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = t(lang, "Jump to Current Dasha", "நடப்பு தசைக்கு செல்"),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.accentIndigo
-                    )
+                    // Compact D1 SPOTLIGHT toggle chip
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (isSpotlightEnabled) colors.accentGold else colors.elevated,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (isSpotlightEnabled) colors.accentGold else colors.accentGold.copy(alpha = 0.6f)
+                        ),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onToggleSpotlight)
+                            .testTag("d1_spotlight_toggle_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = if (isSpotlightEnabled) colors.onAccentPrimary else colors.accentGold,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = caps(lang, "D1 Spotlight", "தசா ஒளிர்வு"),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    letterSpacing = if (lang == AppLanguage.EN) 0.65.sp else 0.sp
+                                ),
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (isSpotlightEnabled) colors.onAccentPrimary else colors.accentGold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onJumpToCurrent,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        border = BorderStroke(1.dp, colors.accentIndigo.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .testTag("jump_current_dasha_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MyLocation,
+                            contentDescription = null,
+                            tint = colors.accentIndigo,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = t(lang, "Jump to Current Dasha", "நடப்பு தசைக்கு செல்"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.accentIndigo
+                        )
+                    }
                 }
             }
 
@@ -472,6 +518,7 @@ fun DashaFlatRowItem(
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            // Line 1: [Planet Pill] + [Level Label] + optional [DD/MM/YYYY] badge on left, Chevron on right
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -480,7 +527,9 @@ fun DashaFlatRowItem(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 6.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -493,7 +542,9 @@ fun DashaFlatRowItem(
                             text = row.lord.displayName(lang),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = pal.content
+                            color = pal.content,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
 
@@ -503,7 +554,8 @@ fun DashaFlatRowItem(
                         fontWeight = FontWeight.SemiBold,
                         color = if (row.isLookupMatch) colors.textPrimary else colors.textSecondary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
 
                     // Compact inline Target Date Pill Badge on ALL matching Maha / Bhukti / Antaram / Sookshma / Prana cards
@@ -515,12 +567,13 @@ fun DashaFlatRowItem(
                         ) {
                             Text(
                                 text = row.targetLookupDateLabel,
-                                fontSize = 8.5.sp,
-                                lineHeight = 10.sp,
+                                fontSize = 9.sp,
+                                lineHeight = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.onAccentPrimary,
                                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                 maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
@@ -529,33 +582,35 @@ fun DashaFlatRowItem(
                             text = row.progressPercentLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Bold,
-                            color = colors.accentGold
+                            color = colors.accentGold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = row.dateRangeText,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = if (row.isLookupMatch) FontWeight.Bold else FontWeight.Medium,
-                        color = colors.textPrimary,
-                        fontSize = if (row.level >= 4) 9.sp else 10.sp,
-                        maxLines = 1
+                if (row.canExpand) {
+                    Icon(
+                        imageVector = if (row.isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (row.isExpanded) "Collapse" else "Expand",
+                        tint = if (row.isLookupMatch) colors.accentGold else colors.textSecondary,
+                        modifier = Modifier.size(18.dp)
                     )
-                    if (row.canExpand) {
-                        Icon(
-                            imageVector = if (row.isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = if (row.isExpanded) "Collapse" else "Expand",
-                            tint = if (row.isLookupMatch) colors.accentGold else colors.textSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
                 }
             }
+
+            // Line 2: Full Start Date – End Date range directly below Line 1 (and above active progress bar)
+            Text(
+                text = row.dateRangeText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.5.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                fontWeight = if (row.isLookupMatch) FontWeight.Bold else FontWeight.Medium,
+                color = colors.textPrimary,
+                maxLines = 1,
+                softWrap = false
+            )
 
             if (row.isActiveNow) {
                 LinearProgressIndicator(

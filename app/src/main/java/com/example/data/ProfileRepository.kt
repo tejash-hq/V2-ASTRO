@@ -124,40 +124,114 @@ class ProfileRepository(context: Context) {
 
     fun loadProfiles(): List<SavedProfile> {
         val raw = prefs.getString(KEY_PROFILES_JSON, null) ?: return emptyList()
-        return try {
-            val arr = JSONArray(raw)
-            val list = ArrayList<SavedProfile>(arr.length())
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                list += SavedProfile(
-                    id = o.optString("id", UUID.randomUUID().toString()),
-                    name = o.optString("name", "Unnamed Chart"),
-                    notes = o.optString("notes", ""),
-                    dateTime = LocalDateTimeParts(
-                        year = o.optInt("year", 2000),
-                        month = o.optInt("month", 1),
-                        day = o.optInt("day", 1),
-                        hour = o.optInt("hour", 12),
-                        minute = o.optInt("minute", 0),
-                        second = o.optInt("second", 0)
-                    ),
-                    utcOffsetMinutes = o.optInt("utcOffsetMinutes", 330),
-                    ianaTimezone = o.optString("ianaTimezone", "Asia/Kolkata"),
-                    cityName = o.optString("cityName", "Chennai"),
-                    latitude = o.optDouble("latitude", 13.0827),
-                    longitude = o.optDouble("longitude", 80.2707),
-                    ayanamsa = AyanamsaType.fromId(o.optString("ayanamsa")),
-                    nodeType = NodeType.fromId(o.optString("nodeType")),
-                    updatedAtMillis = o.optLong("updatedAtMillis", System.currentTimeMillis())
-                )
-            }
-            list.sortedByDescending { it.updatedAtMillis }
-        } catch (_: Throwable) {
-            emptyList()
-        }
+        return parseProfilesArraySafe(raw)
     }
 
     fun saveProfiles(profiles: List<SavedProfile>) {
+        prefs.edit().putString(KEY_PROFILES_JSON, serializeProfilesArray(profiles).toString()).apply()
+    }
+
+    data class MergeResult(
+        val merged: List<SavedProfile>,
+        val addedCount: Int,
+        val skippedDuplicates: Int
+    )
+
+    fun serializeProfilesForBackup(profiles: List<SavedProfile>): String {
+        val root = JSONObject().apply {
+            put("app", "Thirukanidham")
+            put("version", 1)
+            put("exportedAtMillis", System.currentTimeMillis())
+            put("profiles", serializeProfilesArray(profiles))
+        }
+        return root.toString(2)
+    }
+
+    /**
+     * Parses a JSON backup file (either envelope object { "profiles": [...] } or raw JSON array [...]).
+     * Throws IllegalArgumentException on invalid/corrupted JSON so caller can surface an error cleanly.
+     */
+    fun parseBackupJson(rawJson: String): List<SavedProfile> {
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) throw IllegalArgumentException("Backup file is empty.")
+        val arr: JSONArray = when {
+            trimmed.startsWith("{") -> {
+                val obj = JSONObject(trimmed)
+                if (!obj.has("profiles")) {
+                    throw IllegalArgumentException("Invalid backup format: missing 'profiles' array.")
+                }
+                obj.getJSONArray("profiles")
+            }
+            trimmed.startsWith("[") -> JSONArray(trimmed)
+            else -> throw IllegalArgumentException("Invalid JSON backup format.")
+        }
+        val parsed = ArrayList<SavedProfile>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val name = o.optString("name", "").trim()
+            if (name.isEmpty()) continue
+            val year = o.optInt("year", -1)
+            val month = o.optInt("month", -1)
+            val day = o.optInt("day", -1)
+            if (year !in 1800..2250 || month !in 1..12 || day !in 1..31) continue
+            val safeDay = day.coerceIn(1, LocationAndTimezoneService.maxDaysInMonth(year, month))
+            parsed += SavedProfile(
+                id = o.optString("id", "").ifBlank { UUID.randomUUID().toString() },
+                name = name,
+                notes = o.optString("notes", ""),
+                dateTime = LocalDateTimeParts(
+                    year = year,
+                    month = month,
+                    day = safeDay,
+                    hour = o.optInt("hour", 12).coerceIn(0, 23),
+                    minute = o.optInt("minute", 0).coerceIn(0, 59),
+                    second = o.optInt("second", 0).coerceIn(0, 59)
+                ),
+                utcOffsetMinutes = o.optInt("utcOffsetMinutes", 330).coerceIn(-720, 840),
+                ianaTimezone = o.optString("ianaTimezone", "Asia/Kolkata").ifBlank { "Asia/Kolkata" },
+                cityName = o.optString("cityName", "Chennai").ifBlank { "Chennai" },
+                latitude = o.optDouble("latitude", 13.0827).coerceIn(-90.0, 90.0),
+                longitude = o.optDouble("longitude", 80.2707).coerceIn(-180.0, 180.0),
+                ayanamsa = AyanamsaType.fromId(o.optString("ayanamsa")),
+                nodeType = NodeType.fromId(o.optString("nodeType")),
+                updatedAtMillis = o.optLong("updatedAtMillis", System.currentTimeMillis())
+            )
+        }
+        return parsed
+    }
+
+    /**
+     * Intelligently merges imported profiles into existing profiles, deduplicating by
+     * normalized Name + DOB + TOB so existing charts are never wiped or duplicated.
+     */
+    fun mergeProfiles(existing: List<SavedProfile>, imported: List<SavedProfile>): MergeResult {
+        val seenKeys = HashSet<String>(existing.size + imported.size)
+        val usedIds = HashSet<String>(existing.size + imported.size)
+        for (p in existing) {
+            seenKeys.add(dedupKey(p))
+            usedIds.add(p.id)
+        }
+        val additions = ArrayList<SavedProfile>()
+        var skipped = 0
+        for (candidate in imported) {
+            val key = dedupKey(candidate)
+            if (key in seenKeys) {
+                skipped++
+            } else {
+                seenKeys.add(key)
+                val safeId = if (candidate.id in usedIds) UUID.randomUUID().toString() else candidate.id
+                usedIds.add(safeId)
+                additions += candidate.copy(id = safeId)
+            }
+        }
+        val merged = (existing + additions).sortedByDescending { it.updatedAtMillis }
+        return MergeResult(merged = merged, addedCount = additions.size, skippedDuplicates = skipped)
+    }
+
+    private fun dedupKey(p: SavedProfile): String =
+        "${p.name.trim().lowercase(java.util.Locale.US)}|${p.dateTime.year}-${p.dateTime.month}-${p.dateTime.day}|${p.dateTime.hour}:${p.dateTime.minute}:${p.dateTime.second}"
+
+    private fun serializeProfilesArray(profiles: List<SavedProfile>): JSONArray {
         val arr = JSONArray()
         for (p in profiles) {
             val o = JSONObject().apply {
@@ -181,7 +255,39 @@ class ProfileRepository(context: Context) {
             }
             arr.put(o)
         }
-        prefs.edit().putString(KEY_PROFILES_JSON, arr.toString()).apply()
+        return arr
+    }
+
+    private fun parseProfilesArraySafe(raw: String): List<SavedProfile> = try {
+        val arr = JSONArray(raw)
+        val list = ArrayList<SavedProfile>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            list += SavedProfile(
+                id = o.optString("id", UUID.randomUUID().toString()),
+                name = o.optString("name", "Unnamed Chart"),
+                notes = o.optString("notes", ""),
+                dateTime = LocalDateTimeParts(
+                    year = o.optInt("year", 2000),
+                    month = o.optInt("month", 1),
+                    day = o.optInt("day", 1),
+                    hour = o.optInt("hour", 12),
+                    minute = o.optInt("minute", 0),
+                    second = o.optInt("second", 0)
+                ),
+                utcOffsetMinutes = o.optInt("utcOffsetMinutes", 330),
+                ianaTimezone = o.optString("ianaTimezone", "Asia/Kolkata"),
+                cityName = o.optString("cityName", "Chennai"),
+                latitude = o.optDouble("latitude", 13.0827),
+                longitude = o.optDouble("longitude", 80.2707),
+                ayanamsa = AyanamsaType.fromId(o.optString("ayanamsa")),
+                nodeType = NodeType.fromId(o.optString("nodeType")),
+                updatedAtMillis = o.optLong("updatedAtMillis", System.currentTimeMillis())
+            )
+        }
+        list.sortedByDescending { it.updatedAtMillis }
+    } catch (_: Throwable) {
+        emptyList()
     }
 
     fun loadThemePreference(): ThemePreference =

@@ -11,14 +11,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,13 +32,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.HistoryToggleOff
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Public
@@ -52,6 +63,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -88,13 +100,18 @@ import com.example.ui.theme.LocalJyotishColors
 import java.util.Calendar
 import java.util.TimeZone
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import com.example.ui.theme.MontserratFontFamily
+import com.example.ui.theme.NotoSansTamilFontFamily
+import com.example.ui.theme.PlusJakartaSansFontFamily
+
 @Composable
 fun JyotishTopAppBar(
     appMode: AppMode,
     ayanamsa: AyanamsaType,
     nodeType: NodeType,
     appearance: AppearanceUiState,
-    onModeChange: (AppMode) -> Unit,
+    onOpenDrawer: () -> Unit,
     onAyanamsaChange: (AyanamsaType) -> Unit,
     onNodeTypeChange: (NodeType) -> Unit,
     onSelectPalette: (ThemePalette) -> Unit,
@@ -112,61 +129,65 @@ fun JyotishTopAppBar(
         shadowElevation = 2.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // Row 1: Logo + Title/Subtitle (weight 1f, end padding 8.dp) | Compact 36.dp Action Controls (spacedBy 6.dp)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 840.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+            // Row 1: Crisp 36.dp Hamburger Menu | Extra-Bold THIRUKANIDHAM | Compact 36.dp Right Controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = colors.elevated,
+                    border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)
+                        .padding(end = 10.dp)
+                        .testTag("drawer_menu_button")
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onOpenDrawer)
                 ) {
                     Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.accentGold.copy(alpha = 0.16f))
-                            .border(1.dp, colors.accentGold.copy(alpha = 0.45f), RoundedCornerShape(8.dp)),
+                        modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = "Thirukanidha Jyotish Emblem",
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = t(lang, "Open navigation menu", "வழிசெலுத்தல் பட்டி"),
                             tint = colors.accentGold,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = t(lang, "Thirukanidha Jyotish", "திருக்கணித ஜோதிடம்"),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = caps(lang, "VSOP87 South Indian Panchangam", "தென்னிந்திய ஜாதகக் கணிதம்"),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                letterSpacing = if (lang == AppLanguage.EN) 0.75.sp else 0.sp
-                            ),
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
+
+                Text(
+                    text = t(lang, "THIRUKANIDHAM", "திருக்கணிதம்"),
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = if (lang == AppLanguage.TA) NotoSansTamilFontFamily else MontserratFontFamily,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = if (lang == AppLanguage.EN) 1.2.sp else 0.sp
+                    ),
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                )
 
                 // Right-side controls: uniform 36.dp height & clean 6.dp spacing with zero overlap
                 Row(
@@ -202,7 +223,8 @@ fun JyotishTopAppBar(
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.textPrimary,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -330,134 +352,364 @@ fun JyotishTopAppBar(
                 }
             }
 
-            // Row 2: Mode Switcher + Ayanamsa & Node Dropdowns
+            // Row 2: Decluttered Sub-Bar — Active Screen Badge on left | Ayanamsa & Node Dropdowns on right
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Mode Switcher Pill
+                val (badgeIcon, badgeLabel) = when (appMode) {
+                    AppMode.BIRTH_CHART -> Icons.Default.AutoAwesome to caps(lang, "Birth Chart", "ஜாதகக் கட்டம்")
+                    AppMode.PANCHANGAM -> Icons.Default.CalendarToday to caps(lang, "Panchangam & Hora", "பஞ்சாங்கம் & ஓரை")
+                    AppMode.PORUTHAM -> Icons.Default.Favorite to caps(lang, "Porutham", "பொருத்தம்")
+                    AppMode.TIME_MACHINE -> Icons.Default.HistoryToggleOff to caps(lang, "Time-Machine", "கால இயந்திரம்")
+                }
+
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.elevated)
-                        .border(1.dp, colors.border, RoundedCornerShape(10.dp))
-                        .padding(3.dp)
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    ModeChip(
-                        label = t(lang, "Birth Chart", "ஜாதகம்"),
-                        selected = appMode == AppMode.BIRTH_CHART,
-                        icon = Icons.Default.AutoAwesome,
-                        testTag = "mode_birth_chart",
-                        onClick = { onModeChange(AppMode.BIRTH_CHART) }
+                    Icon(
+                        imageVector = badgeIcon,
+                        contentDescription = null,
+                        tint = colors.accentGold,
+                        modifier = Modifier.size(15.dp)
                     )
-                    ModeChip(
-                        label = t(lang, "Time-Machine", "காலப் பயணம்"),
-                        selected = appMode == AppMode.TIME_MACHINE,
-                        icon = Icons.Default.HistoryToggleOff,
-                        testTag = "mode_time_machine",
-                        onClick = { onModeChange(AppMode.TIME_MACHINE) }
+                    Text(
+                        text = badgeLabel,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = if (lang == AppLanguage.TA) NotoSansTamilFontFamily else MontserratFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = if (lang == AppLanguage.EN) 0.9.sp else 0.sp
+                        ),
+                        color = colors.accentGold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("active_screen_badge")
                     )
                 }
 
-                // Ayanamsa Dropdown
-                Box {
-                    TopBarDropdownChip(
-                        label = if (lang == AppLanguage.TA) ayanamsa.taShort else ayanamsa.enShort,
-                        testTag = "ayanamsa_dropdown",
-                        onClick = { showAyanamsaMenu = true }
-                    )
-                    DropdownMenu(
-                        expanded = showAyanamsaMenu,
-                        onDismissRequest = { showAyanamsaMenu = false },
-                        containerColor = colors.card
-                    ) {
-                        AyanamsaType.entries.forEach { ayan ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = if (lang == AppLanguage.TA) ayan.taName else ayan.enName,
-                                        fontWeight = if (ayan == ayanamsa) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (ayan == ayanamsa) colors.accentGold else colors.textPrimary
-                                    )
-                                },
-                                onClick = {
-                                    showAyanamsaMenu = false
-                                    onAyanamsaChange(ayan)
-                                }
-                            )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    // Ayanamsa Dropdown
+                    Box {
+                        TopBarDropdownChip(
+                            label = if (lang == AppLanguage.TA) ayanamsa.taShort else ayanamsa.enShort,
+                            testTag = "ayanamsa_dropdown",
+                            onClick = { showAyanamsaMenu = true }
+                        )
+                        DropdownMenu(
+                            expanded = showAyanamsaMenu,
+                            onDismissRequest = { showAyanamsaMenu = false },
+                            containerColor = colors.card
+                        ) {
+                            AyanamsaType.entries.forEach { ayan ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = if (lang == AppLanguage.TA) ayan.taName else ayan.enName,
+                                            fontWeight = if (ayan == ayanamsa) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (ayan == ayanamsa) colors.accentGold else colors.textPrimary
+                                        )
+                                    },
+                                    onClick = {
+                                        showAyanamsaMenu = false
+                                        onAyanamsaChange(ayan)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Node Type Dropdown
+                    Box {
+                        TopBarDropdownChip(
+                            label = if (lang == AppLanguage.TA) nodeType.taName else nodeType.enName,
+                            testTag = "node_type_dropdown",
+                            onClick = { showNodeMenu = true }
+                        )
+                        DropdownMenu(
+                            expanded = showNodeMenu,
+                            onDismissRequest = { showNodeMenu = false },
+                            containerColor = colors.card
+                        ) {
+                            NodeType.entries.forEach { nt ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = if (lang == AppLanguage.TA) nt.taName else nt.enName,
+                                            fontWeight = if (nt == nodeType) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (nt == nodeType) colors.accentGold else colors.textPrimary
+                                        )
+                                    },
+                                    onClick = {
+                                        showNodeMenu = false
+                                        onNodeTypeChange(nt)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
+            }
+                }
+            }
+            HorizontalDivider(color = colors.border, thickness = 1.dp)
+        }
+    }
+}
 
-                // Node Type Dropdown
-                Box {
-                    TopBarDropdownChip(
-                        label = if (lang == AppLanguage.TA) nodeType.taName else nodeType.enName,
-                        testTag = "node_type_dropdown",
-                        onClick = { showNodeMenu = true }
+/**
+ * Left Slide-Out Navigation Drawer Sheet styled in the active theme's elevated surface.
+ */
+@Composable
+fun JyotishNavigationDrawerSheet(
+    activeMode: AppMode,
+    savedProfilesCount: Int,
+    lang: AppLanguage,
+    onSelectMode: (AppMode) -> Unit,
+    onOpenSavedCharts: () -> Unit
+) {
+    val colors = LocalJyotishColors.current
+    val titleFamily = if (lang == AppLanguage.TA) NotoSansTamilFontFamily else MontserratFontFamily
+    val subtitleFamily = if (lang == AppLanguage.TA) NotoSansTamilFontFamily else PlusJakartaSansFontFamily
+
+    ModalDrawerSheet(
+        drawerContainerColor = colors.elevated,
+        drawerContentColor = colors.textPrimary,
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        modifier = Modifier
+            .widthIn(max = 310.dp)
+            .border(1.dp, colors.border)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Brand Header
+                Column(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = t(lang, "THIRUKANIDHAM", "திருக்கணிதம்"),
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontFamily = titleFamily,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 19.sp,
+                            letterSpacing = if (lang == AppLanguage.EN) 1.3.sp else 0.sp
+                        ),
+                        color = colors.accentGold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    DropdownMenu(
-                        expanded = showNodeMenu,
-                        onDismissRequest = { showNodeMenu = false },
-                        containerColor = colors.card
+                    HorizontalDivider(color = colors.border, thickness = 1.dp)
+                }
+
+                Spacer(Modifier.height(2.dp))
+
+                DrawerModeItem(
+                    icon = Icons.Default.AutoAwesome,
+                    title = t(lang, "BIRTH CHART", "ஜாதகக் கட்டம்"),
+                    subtitle = t(lang, "RASI, TRANSITS & DASHA", "ராசி, கோச்சாரம் & தசா"),
+                    selected = activeMode == AppMode.BIRTH_CHART,
+                    lang = lang,
+                    titleFamily = titleFamily,
+                    subtitleFamily = subtitleFamily,
+                    testTag = "drawer_item_birth_chart",
+                    onClick = { onSelectMode(AppMode.BIRTH_CHART) }
+                )
+
+                DrawerModeItem(
+                    icon = Icons.Default.CalendarToday,
+                    title = t(lang, "PANCHANGAM & HORA", "பஞ்சாங்கம் & ஓரை"),
+                    subtitle = t(lang, "DAILY TIMINGS & HORA", "தினசரி நேரம் & ஓரை"),
+                    selected = activeMode == AppMode.PANCHANGAM,
+                    lang = lang,
+                    titleFamily = titleFamily,
+                    subtitleFamily = subtitleFamily,
+                    testTag = "drawer_item_panchangam",
+                    onClick = { onSelectMode(AppMode.PANCHANGAM) }
+                )
+
+                DrawerModeItem(
+                    icon = Icons.Default.Favorite,
+                    title = t(lang, "PORUTHAM", "பொருத்தம்"),
+                    subtitle = t(lang, "LAGNA & DASHA MATCH", "லக்ன & தசா பொருத்தம்"),
+                    selected = activeMode == AppMode.PORUTHAM,
+                    lang = lang,
+                    titleFamily = titleFamily,
+                    subtitleFamily = subtitleFamily,
+                    testTag = "drawer_item_porutham",
+                    onClick = { onSelectMode(AppMode.PORUTHAM) }
+                )
+
+                DrawerModeItem(
+                    icon = Icons.Default.HistoryToggleOff,
+                    title = t(lang, "TIME-MACHINE", "கால இயந்திரம்"),
+                    subtitle = t(lang, "CHART FINDER", "கிரக நிலைத் தேடல்"),
+                    selected = activeMode == AppMode.TIME_MACHINE,
+                    lang = lang,
+                    titleFamily = titleFamily,
+                    subtitleFamily = subtitleFamily,
+                    testTag = "drawer_item_time_machine",
+                    onClick = { onSelectMode(AppMode.TIME_MACHINE) }
+                )
+            }
+
+            // Bottom Divider + Saved Charts Shortcut
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                HorizontalDivider(color = colors.border, thickness = 1.dp)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.card,
+                    border = BorderStroke(1.dp, colors.accentGold.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpenSavedCharts)
+                        .testTag("drawer_item_saved_charts")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        NodeType.entries.forEach { nt ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = if (lang == AppLanguage.TA) nt.taName else nt.enName,
-                                        fontWeight = if (nt == nodeType) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (nt == nodeType) colors.accentGold else colors.textPrimary
-                                    )
-                                },
-                                onClick = {
-                                    showNodeMenu = false
-                                    onNodeTypeChange(nt)
-                                }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Bookmark,
+                                contentDescription = null,
+                                tint = colors.accentGold,
+                                modifier = Modifier.size(18.dp)
                             )
+                            Text(
+                                text = t(lang, "SAVED CHARTS", "சேமித்த ஜாதகங்கள்"),
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = titleFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = if (lang == AppLanguage.EN) 1.0.sp else 0.sp
+                                ),
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (savedProfilesCount > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = colors.accentGold.copy(alpha = 0.18f),
+                                border = BorderStroke(0.8.dp, colors.accentGold.copy(alpha = 0.6f))
+                            ) {
+                                Text(
+                                    text = savedProfilesCount.toString(),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = colors.accentGold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
         }
-        HorizontalDivider(color = colors.border, thickness = 1.dp)
     }
 }
 
 @Composable
-private fun ModeChip(
-    label: String,
-    selected: Boolean,
+private fun DrawerModeItem(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    lang: AppLanguage,
+    titleFamily: androidx.compose.ui.text.font.FontFamily,
+    subtitleFamily: androidx.compose.ui.text.font.FontFamily,
     testTag: String,
     onClick: () -> Unit
 ) {
     val colors = LocalJyotishColors.current
-    Row(
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) colors.accentGold.copy(alpha = if (colors.isDark) 0.18f else 0.14f) else colors.card,
+        border = BorderStroke(
+            width = if (selected) 1.3.dp else 0.9.dp,
+            color = if (selected) colors.accentGold else colors.border
+        ),
         modifier = Modifier
+            .fillMaxWidth()
             .testTag(testTag)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) colors.accentGold else Color.Transparent)
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (selected) colors.onAccentPrimary else colors.textSecondary,
-            modifier = Modifier.size(14.dp)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = if (selected) colors.onAccentPrimary else colors.textSecondary
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (selected) colors.accentGold else colors.elevated)
+                    .border(0.8.dp, if (selected) colors.accentGold else colors.border, RoundedCornerShape(9.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (selected) colors.onAccentPrimary else colors.accentGold,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = titleFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp,
+                        letterSpacing = if (lang == AppLanguage.EN) 1.0.sp else 0.sp
+                    ),
+                    color = if (selected) colors.accentGold else colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = subtitleFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 9.5.sp,
+                        letterSpacing = if (lang == AppLanguage.EN) 0.75.sp else 0.sp
+                    ),
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 
@@ -485,7 +737,9 @@ private fun TopBarDropdownChip(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.textPrimary,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
             )
             Icon(
                 imageVector = Icons.Default.KeyboardArrowDown,
@@ -528,20 +782,56 @@ fun BirthInputsCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Header row + NOW button
+            // Header row + Live Age Pill + NOW button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = caps(lang, "Birth Details", "பிறப்பு விவரங்கள்"),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        letterSpacing = capsSpacing
-                    ),
-                    fontWeight = FontWeight.ExtraBold,
-                    color = colors.textPrimary
-                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = caps(lang, "Birth Details", "பிறப்பு விவரங்கள்"),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            letterSpacing = capsSpacing
+                        ),
+                        fontWeight = FontWeight.ExtraBold,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = colors.accentGold.copy(alpha = if (colors.isDark) 0.16f else 0.12f),
+                        border = BorderStroke(1.dp, colors.accentGold.copy(alpha = 0.55f)),
+                        modifier = Modifier.testTag("birth_details_age_badge")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Cake,
+                                contentDescription = null,
+                                tint = colors.accentGold,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = state.ageBadge(lang),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold,
+                                color = colors.accentGold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
                 OutlinedButton(
                     onClick = onNowClicked,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),

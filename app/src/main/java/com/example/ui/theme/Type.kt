@@ -20,7 +20,8 @@ private fun buildOpticalFontFamily(resId: Int): FontFamily {
             Font(resId, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
             Font(resId, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
             Font(resId, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
-            Font(resId, FontWeight.ExtraBold, variationSettings = FontVariation.Settings(FontVariation.weight(800)))
+            Font(resId, FontWeight.ExtraBold, variationSettings = FontVariation.Settings(FontVariation.weight(800))),
+            Font(resId, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(900)))
         )
     } else {
         FontFamily(Font(resId, FontWeight.Normal))

@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -13,27 +14,33 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -46,9 +53,21 @@ import com.example.ui.components.BirthInputsCard
 import com.example.ui.components.CitySearchBottomSheet
 import com.example.ui.components.DashaFlatRowItem
 import com.example.ui.components.ExportChoiceDialog
+import com.example.ui.components.JyotishNavigationDrawerSheet
 import com.example.ui.components.JyotishTopAppBar
 import com.example.ui.components.MajorTransitsStrip
+import com.example.ui.components.PanchangamChandrashtamaCard
+import com.example.ui.components.PanchangamDailyTimingsCard
+import com.example.ui.components.PanchangamDateAndCityCard
+import com.example.ui.components.PanchangamFiveLimbsCard
+import com.example.ui.components.PanchangamLiveHoraBannerCard
 import com.example.ui.components.PlanetaryPositionsTableCard
+import com.example.ui.components.PoruthamClashCheckRow
+import com.example.ui.components.PoruthamClashHeaderCard
+import com.example.ui.components.PoruthamInputsSection
+import com.example.ui.components.PoruthamSideBySideChartsCard
+import com.example.ui.components.PoruthamSummaryAndSignaturesCard
+import com.example.ui.components.PoruthamTimelineAndSandhiCard
 import com.example.ui.components.SavedProfilesBottomSheet
 import com.example.ui.components.SouthIndianChartCard
 import com.example.ui.components.TimeMachineControlsCard
@@ -58,6 +77,14 @@ import com.example.ui.components.TimeMachineSandboxCard
 import com.example.ui.components.VimshottariDashaHeaderCard
 import com.example.ui.theme.LocalJyotishColors
 import com.example.ui.theme.ThirukanidhaTheme
+import kotlinx.coroutines.launch
+
+private enum class CityPickerTarget {
+    MODE1_BIRTH,
+    PANCHANGAM,
+    PORUTHAM_BRIDE,
+    PORUTHAM_GROOM
+}
 
 // Number of top-level LazyColumn items preceding the flattened Dasha rows in Mode 1:
 // 0: birth_inputs, 1: south_indian_chart, 2: planetary_table, 3: major_transits, 4: dasha_header
@@ -102,12 +129,17 @@ private fun ThirukanidhaAppRoot(
     val appMode by viewModel.appModeState.collectAsStateWithLifecycle()
     val colors = LocalJyotishColors.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val coroutineScope = rememberCoroutineScope()
 
-    var showCitySheet by remember { mutableStateOf(false) }
+    var cityPickerTarget by remember { mutableStateOf<CityPickerTarget?>(null) }
     var showProfilesSheet by remember { mutableStateOf(false) }
 
-    // Back button in Mode 2 returns smoothly to Mode 1 Birth Chart
-    BackHandler(enabled = appMode == AppMode.TIME_MACHINE) {
+    // Back closes navigation drawer first; otherwise returns smoothly to Mode 1 Birth Chart
+    BackHandler(enabled = drawerState.isOpen) {
+        coroutineScope.launch { drawerState.close() }
+    }
+    BackHandler(enabled = !drawerState.isOpen && appMode != AppMode.BIRTH_CHART) {
         viewModel.setAppMode(AppMode.BIRTH_CHART)
     }
 
@@ -118,46 +150,104 @@ private fun ThirukanidhaAppRoot(
         lang = appearance.language
     )
 
-    Scaffold(
-        containerColor = colors.background,
-        contentWindowInsets = WindowInsets.navigationBars,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        topBar = {
-            TopAppBarSection(
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = true,
+        drawerContent = {
+            DrawerSheetHost(
                 viewModel = viewModel,
-                appMode = appMode,
-                appearance = appearance
+                activeMode = appMode,
+                lang = appearance.language,
+                onSelectMode = { nextMode ->
+                    coroutineScope.launch { drawerState.close() }
+                    viewModel.setAppMode(nextMode)
+                },
+                onOpenSavedCharts = {
+                    coroutineScope.launch { drawerState.close() }
+                    showProfilesSheet = true
+                }
             )
         }
-    ) { innerPadding ->
-        Box(
+    ) {
+        Scaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .background(colors.background)
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            if (appMode == AppMode.BIRTH_CHART) {
-                Mode1BirthChartLazyList(
-                    viewModel = viewModel,
-                    lang = appearance.language,
-                    onOpenCitySheet = { showCitySheet = true },
-                    onOpenSavedProfiles = { showProfilesSheet = true }
+                .then(if (isLandscape) Modifier.displayCutoutPadding() else Modifier),
+            containerColor = colors.background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.navigationBarsPadding()
                 )
-            } else {
-                Mode2TimeMachineLazyList(
+            },
+            topBar = {
+                TopAppBarSection(
                     viewModel = viewModel,
-                    lang = appearance.language
+                    appMode = appMode,
+                    appearance = appearance,
+                    onOpenDrawer = { coroutineScope.launch { drawerState.open() } }
                 )
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.background)
+                    .padding(innerPadding)
+                    .navigationBarsPadding(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                when (appMode) {
+                    AppMode.BIRTH_CHART -> {
+                        Mode1BirthChartLazyList(
+                            viewModel = viewModel,
+                            lang = appearance.language,
+                            onOpenCitySheet = { cityPickerTarget = CityPickerTarget.MODE1_BIRTH },
+                            onOpenSavedProfiles = { showProfilesSheet = true }
+                        )
+                    }
+                    AppMode.PANCHANGAM -> {
+                        Mode4PanchangamLazyList(
+                            viewModel = viewModel,
+                            lang = appearance.language,
+                            onOpenCityPicker = { cityPickerTarget = CityPickerTarget.PANCHANGAM }
+                        )
+                    }
+                    AppMode.TIME_MACHINE -> {
+                        Mode2TimeMachineLazyList(
+                            viewModel = viewModel,
+                            lang = appearance.language
+                        )
+                    }
+                    AppMode.PORUTHAM -> {
+                        Mode3PoruthamLazyList(
+                            viewModel = viewModel,
+                            lang = appearance.language,
+                            onOpenCityPicker = { isBride ->
+                                cityPickerTarget = if (isBride) {
+                                    CityPickerTarget.PORUTHAM_BRIDE
+                                } else {
+                                    CityPickerTarget.PORUTHAM_GROOM
+                                }
+                            }
+                        )
+                    }
+                }
             }
         }
     }
 
-    if (showCitySheet) {
+    cityPickerTarget?.let { target ->
         CitySearchSheetHost(
             viewModel = viewModel,
+            target = target,
             lang = appearance.language,
-            onDismiss = { showCitySheet = false }
+            onDismiss = { cityPickerTarget = null }
         )
     }
 
@@ -168,6 +258,24 @@ private fun ThirukanidhaAppRoot(
             onDismiss = { showProfilesSheet = false }
         )
     }
+}
+
+@Composable
+private fun DrawerSheetHost(
+    viewModel: JyotishViewModel,
+    activeMode: AppMode,
+    lang: AppLanguage,
+    onSelectMode: (AppMode) -> Unit,
+    onOpenSavedCharts: () -> Unit
+) {
+    val chartState by viewModel.chartState.collectAsStateWithLifecycle()
+    JyotishNavigationDrawerSheet(
+        activeMode = activeMode,
+        savedProfilesCount = chartState.savedProfiles.items.size,
+        lang = lang,
+        onSelectMode = onSelectMode,
+        onOpenSavedCharts = onOpenSavedCharts
+    )
 }
 
 /**
@@ -201,7 +309,7 @@ private fun Mode1BirthChartLazyList(
         state = lazyListState,
         modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 760.dp),
+            .widthIn(max = 840.dp),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -236,13 +344,10 @@ private fun Mode1BirthChartLazyList(
         }
 
         item(key = "dasha_header", contentType = "dasha_header") {
-            VimshottariDashaHeaderCard(
-                state = dashaState,
-                lang = lang,
-                onJumpToCurrent = viewModel::jumpToCurrentDasha,
-                onLookupSubmit = viewModel::submitDashaDateLookup,
-                onClearLookup = viewModel::clearDashaLookup,
-                onClearError = viewModel::clearDashaLookupError
+            DashaHeaderSection(
+                viewModel = viewModel,
+                dashaState = dashaState,
+                lang = lang
             )
         }
 
@@ -266,6 +371,76 @@ private fun Mode1BirthChartLazyList(
 }
 
 /**
+ * Drawer Screen #2: Flattened LazyColumn for Panchangam & Planetary Hora.
+ */
+@Composable
+private fun Mode4PanchangamLazyList(
+    viewModel: JyotishViewModel,
+    lang: AppLanguage,
+    onOpenCityPicker: () -> Unit
+) {
+    val panchangamState by viewModel.panchangamState.collectAsStateWithLifecycle()
+    val lazyListState = rememberLazyListState()
+
+    LazyColumn(
+        state = lazyListState,
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 840.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item(key = "panchangam_date_city", contentType = "panchangam_date_city") {
+            PanchangamDateAndCityCard(
+                state = panchangamState,
+                lang = lang,
+                onStepDay = viewModel::stepPanchangamDay,
+                onToday = viewModel::setPanchangamToday,
+                onPickDate = viewModel::setPanchangamDate,
+                onOpenCityPicker = onOpenCityPicker
+            )
+        }
+
+        val snap = panchangamState.snapshot
+        if (snap != null) {
+            item(key = "panchangam_live_hora", contentType = "panchangam_live_hora") {
+                PanchangamLiveHoraBannerCard(
+                    snapshot = snap,
+                    isExpanded = panchangamState.isHoraListExpanded,
+                    lang = lang,
+                    onToggleExpanded = viewModel::togglePanchangamHoraExpanded
+                )
+            }
+
+            item(key = "panchangam_five_limbs", contentType = "panchangam_five_limbs") {
+                PanchangamFiveLimbsCard(
+                    snapshot = snap,
+                    lang = lang
+                )
+            }
+
+            item(key = "panchangam_daily_timings", contentType = "panchangam_daily_timings") {
+                PanchangamDailyTimingsCard(
+                    snapshot = snap,
+                    lang = lang
+                )
+            }
+
+            item(key = "panchangam_chandrashtama", contentType = "panchangam_chandrashtama") {
+                PanchangamChandrashtamaCard(
+                    chandrashtama = snap.chandrashtama,
+                    lang = lang
+                )
+            }
+        }
+
+        item(key = "panchangam_bottom_spacer", contentType = "spacer") {
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+/**
  * Mode 2: Single top-level flattened LazyColumn with virtualized Reverse Time-Machine match rows.
  */
 @Composable
@@ -280,7 +455,7 @@ private fun Mode2TimeMachineLazyList(
         state = lazyListState,
         modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 760.dp),
+            .widthIn(max = 840.dp),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -335,13 +510,106 @@ private fun Mode2TimeMachineLazyList(
     }
 }
 
+/**
+ * Mode 3: Flattened, virtualized LazyColumn for Lagna & Dasha Match (Porutham).
+ */
+@Composable
+private fun Mode3PoruthamLazyList(
+    viewModel: JyotishViewModel,
+    lang: AppLanguage,
+    onOpenCityPicker: (Boolean) -> Unit
+) {
+    val poruthamState by viewModel.poruthamState.collectAsStateWithLifecycle()
+    val chartState by viewModel.chartState.collectAsStateWithLifecycle()
+    val lazyListState = rememberLazyListState()
+
+    LazyColumn(
+        state = lazyListState,
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 840.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item(key = "porutham_inputs", contentType = "porutham_inputs") {
+            PoruthamInputsSection(
+                state = poruthamState,
+                savedProfiles = chartState.savedProfiles,
+                lang = lang,
+                onLoadProfile = viewModel::loadSavedProfileIntoPorutham,
+                onDateSelected = viewModel::updatePoruthamDate,
+                onTimeSelected = viewModel::updatePoruthamTime,
+                onOpenCityPicker = onOpenCityPicker,
+                onSwap = viewModel::swapPoruthamCharts,
+                onUpdateStartYear = viewModel::updatePoruthamStartYear,
+                onToggleSideBySide = viewModel::togglePoruthamSideBySideCharts
+            )
+        }
+
+        if (poruthamState.showSideBySideCharts) {
+            item(key = "porutham_side_charts", contentType = "porutham_side_charts") {
+                PoruthamSideBySideChartsCard(
+                    bride = poruthamState.bride,
+                    groom = poruthamState.groom,
+                    lang = lang
+                )
+            }
+        }
+
+        val analysis = poruthamState.analysis
+        if (analysis != null) {
+            item(key = "porutham_summary", contentType = "porutham_summary") {
+                PoruthamSummaryAndSignaturesCard(
+                    analysis = analysis,
+                    isComputing = poruthamState.isComputing,
+                    lang = lang
+                )
+            }
+
+            item(key = "porutham_clash_header", contentType = "porutham_clash_header") {
+                PoruthamClashHeaderCard(
+                    analysis = analysis,
+                    lang = lang
+                )
+            }
+
+            items(
+                items = poruthamState.clashChecks.items,
+                key = { it.id },
+                contentType = { "porutham_clash_row" }
+            ) { check ->
+                PoruthamClashCheckRow(
+                    check = check,
+                    lang = lang
+                )
+            }
+
+            item(key = "porutham_timeline", contentType = "porutham_timeline") {
+                PoruthamTimelineAndSandhiCard(
+                    analysis = analysis,
+                    segments = poruthamState.timelineSegments,
+                    asymmetricClashes = poruthamState.asymmetricClashes,
+                    doubleChallenging = poruthamState.doubleChallengingWindows,
+                    sandhiOverlaps = poruthamState.dashaSandhiOverlaps,
+                    lang = lang
+                )
+            }
+        }
+
+        item(key = "porutham_bottom_spacer", contentType = "spacer") {
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
 // ---- Strictly Isolated Section Scopes (Zero Cascading Recompositions) ----
 
 @Composable
 private fun TopAppBarSection(
     viewModel: JyotishViewModel,
     appMode: AppMode,
-    appearance: AppearanceUiState
+    appearance: AppearanceUiState,
+    onOpenDrawer: () -> Unit
 ) {
     val chartState by viewModel.chartState.collectAsStateWithLifecycle()
     JyotishTopAppBar(
@@ -349,7 +617,7 @@ private fun TopAppBarSection(
         ayanamsa = chartState.ayanamsa,
         nodeType = chartState.nodeType,
         appearance = appearance,
-        onModeChange = viewModel::setAppMode,
+        onOpenDrawer = onOpenDrawer,
         onAyanamsaChange = viewModel::setAyanamsa,
         onNodeTypeChange = viewModel::setNodeType,
         onSelectPalette = viewModel::selectThemePalette,
@@ -386,6 +654,8 @@ private fun SouthIndianChartSection(
 ) {
     val chartState by viewModel.chartState.collectAsStateWithLifecycle()
     val activeDrishti by viewModel.drishtiState.collectAsStateWithLifecycle()
+    val dashaSpotlight by viewModel.dashaSpotlightState.collectAsStateWithLifecycle()
+    val scrubberState by viewModel.scrubberState.collectAsStateWithLifecycle()
     val overlayTransits by viewModel.overlayTransitsState.collectAsStateWithLifecycle()
     val transitsState by viewModel.transitsState.collectAsStateWithLifecycle()
     val colors = LocalJyotishColors.current
@@ -394,12 +664,24 @@ private fun SouthIndianChartSection(
     SouthIndianChartCard(
         state = chartState,
         activeDrishtiGraha = activeDrishti,
+        dashaSpotlight = dashaSpotlight,
+        scrubberState = scrubberState,
         overlayTransitsOnChart = overlayTransits,
         overlayByRasi = transitsState.overlayByRasi,
         lang = lang,
         onSelectVarga = viewModel::selectVarga,
         onToggleDrishti = viewModel::toggleDrishti,
         onClearDrishti = viewModel::clearDrishti,
+        onClearDashaSpotlight = viewModel::clearDashaSpotlight,
+        onToggleScrubber = viewModel::toggleScrubberExpanded,
+        onScrubberModeChange = viewModel::setScrubberMode,
+        onBirthScrubChange = viewModel::updateBirthScrubOffsetSeconds,
+        onBirthScrubStep = viewModel::stepBirthScrubOffsetSeconds,
+        onBirthScrubReset = viewModel::resetBirthScrubOffset,
+        onBirthScrubApply = viewModel::applyBirthScrubOffset,
+        onTransitScrubChange = viewModel::updateTransitScrubOffsetDays,
+        onTransitScrubStep = viewModel::stepTransitScrubOffsetDays,
+        onTransitScrubToday = viewModel::resetTransitScrubToToday,
         onOpenSavedProfiles = onOpenSavedProfiles,
         onShareChart = {
             val summary = viewModel.buildShareSummaryText()
@@ -431,10 +713,30 @@ private fun PlanetaryTableSection(
 
     PlanetaryPositionsTableCard(
         formattedPositions = chartState.formattedPositions,
+        parivartanaPairs = chartState.parivartanaPairs,
         selectedVarga = chartState.selectedVarga,
         activeDrishtiGraha = activeDrishti,
         lang = lang,
         onTapGrahaRow = viewModel::toggleDrishti
+    )
+}
+
+@Composable
+private fun DashaHeaderSection(
+    viewModel: JyotishViewModel,
+    dashaState: com.example.ui.DashaUiState,
+    lang: AppLanguage
+) {
+    val dashaSpotlight by viewModel.dashaSpotlightState.collectAsStateWithLifecycle()
+    VimshottariDashaHeaderCard(
+        state = dashaState,
+        isSpotlightEnabled = dashaSpotlight.isEnabled,
+        lang = lang,
+        onToggleSpotlight = viewModel::toggleDashaSpotlight,
+        onJumpToCurrent = viewModel::jumpToCurrentDasha,
+        onLookupSubmit = viewModel::submitDashaDateLookup,
+        onClearLookup = viewModel::clearDashaLookup,
+        onClearError = viewModel::clearDashaLookupError
     )
 }
 
@@ -485,6 +787,7 @@ private fun SnackbarAndExportHost(
 @Composable
 private fun CitySearchSheetHost(
     viewModel: JyotishViewModel,
+    target: CityPickerTarget,
     lang: AppLanguage,
     onDismiss: () -> Unit
 ) {
@@ -495,7 +798,14 @@ private fun CitySearchSheetHost(
         isSearching = chartState.isSearchingCities,
         lang = lang,
         onQueryChange = viewModel::onCityQueryChanged,
-        onSelectCity = viewModel::selectCity,
+        onSelectCity = { city ->
+            when (target) {
+                CityPickerTarget.MODE1_BIRTH -> viewModel.selectCity(city)
+                CityPickerTarget.PANCHANGAM -> viewModel.selectPanchangamCity(city)
+                CityPickerTarget.PORUTHAM_BRIDE -> viewModel.selectPoruthamCity(true, city)
+                CityPickerTarget.PORUTHAM_GROOM -> viewModel.selectPoruthamCity(false, city)
+            }
+        },
         onDismiss = onDismiss
     )
 }
@@ -507,6 +817,7 @@ private fun SavedProfilesSheetHost(
     onDismiss: () -> Unit
 ) {
     val chartState by viewModel.chartState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     SavedProfilesBottomSheet(
         savedProfiles = chartState.savedProfiles,
         activeProfileId = chartState.activeProfileId,
@@ -516,6 +827,8 @@ private fun SavedProfilesSheetHost(
         onLoadProfile = viewModel::loadProfile,
         onRenameOrUpdate = viewModel::renameOrUpdateProfile,
         onDeleteProfile = viewModel::deleteProfile,
+        onBackupProfilesToUri = { uri -> viewModel.backupProfilesToUri(context, uri) },
+        onRestoreProfilesFromUri = { uri -> viewModel.restoreProfilesFromUri(context, uri) },
         onDismiss = onDismiss
     )
 }

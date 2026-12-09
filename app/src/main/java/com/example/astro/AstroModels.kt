@@ -5,7 +5,7 @@ import kotlin.math.floor
 
 enum class AppLanguage { EN, TA }
 
-enum class AppMode { BIRTH_CHART, TIME_MACHINE }
+enum class AppMode { BIRTH_CHART, PANCHANGAM, PORUTHAM, TIME_MACHINE }
 
 enum class AyanamsaType(
     val id: String,

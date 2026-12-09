@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Thirukanidha Jyotish</string>
+    <string name="app_name">Thirukanidham</string>
     <string name="share_chart_chooser_title">Share Birth Chart</string>
     <string name="share_export_chooser_title">Share Exported Chart</string>
 </resources>

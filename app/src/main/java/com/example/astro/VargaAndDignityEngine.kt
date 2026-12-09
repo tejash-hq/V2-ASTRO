@@ -246,4 +246,115 @@ object VargaAndDignityEngine {
         }
         return offsets.map { (sourceRasiIndex + it) % 12 }.toSet()
     }
+
+    enum class MutualFriendship(val enLabel: String, val taLabel: String) {
+        SAME_LORD("Same Lord", "ஒரே அதிபதி"),
+        BEST_FRIEND("Best Friends", "அதி நட்பு"),
+        FRIEND("Friendly", "நட்பு"),
+        NEUTRAL("Neutral", "சமம்"),
+        ENEMY("Unfriendly", "பகை"),
+        BITTER_ENEMY("Bitter Enemies", "அதி பகை");
+
+        fun label(lang: AppLanguage): String = if (lang == AppLanguage.TA) taLabel else enLabel
+    }
+
+    /**
+     * Evaluates mutual Naisargika Maitri (Parashari natural friendship) between two planetary lords.
+     */
+    fun mutualNaturalRelationship(a: Graha, b: Graha): MutualFriendship {
+        if (a == b) return MutualFriendship.SAME_LORD
+        fun dirScore(from: Graha, to: Graha): Int = when {
+            to in NATURAL_FRIENDS[from].orEmpty() -> 1
+            to in NATURAL_ENEMIES[from].orEmpty() -> -1
+            else -> 0
+        }
+        return when (dirScore(a, b) + dirScore(b, a)) {
+            2 -> MutualFriendship.BEST_FRIEND
+            1 -> MutualFriendship.FRIEND
+            0 -> MutualFriendship.NEUTRAL
+            -1 -> MutualFriendship.ENEMY
+            else -> MutualFriendship.BITTER_ENEMY
+        }
+    }
+
+    /**
+     * Exact Parashari combustion (Asta / Combust) angular orb from the Sun for the 5 Tara Grahas ONLY:
+     * Mars <= 17°, Mercury <= 14° (Direct) / <= 12° (Retrograde), Jupiter <= 11°,
+     * Venus <= 10° (Direct) / <= 8° (Retrograde), Saturn <= 15°.
+     */
+    fun isCombust(pos: PlanetaryPosition, sunSiderealLongitude: Double): Boolean {
+        val orb = when (pos.graha) {
+            Graha.MARS -> 17.0
+            Graha.MERCURY -> if (pos.isRetrograde) 12.0 else 14.0
+            Graha.JUPITER -> 11.0
+            Graha.VENUS -> if (pos.isRetrograde) 8.0 else 10.0
+            Graha.SATURN -> 15.0
+            else -> return false
+        }
+        val sep = kotlin.math.abs(EphemerisEngine.wrappedAngleDelta(pos.siderealLongitude, sunSiderealLongitude))
+        return sep <= orb
+    }
+
+    /**
+     * Vargottama: Body's D1 Rasi equals its D9 (Navamsa) Rasi (for all 9 Grahas + Ascendant).
+     */
+    fun isVargottama(pos: PlanetaryPosition): Boolean {
+        val d9Rasi = computeVargaRasi(pos.siderealLongitude, VargaType.D9)
+        return pos.rasiIndex == d9Rasi
+    }
+
+    /**
+     * Parivartana Yoga (Mutual Sign Exchange) between any two of the 7 physical Rasi lords
+     * (Sun, Moon, Mars, Mercury, Jupiter, Venus, Saturn) occupying each other's signs.
+     */
+    fun computeParivartanaPairs(chart: ChartCalculation): List<Pair<Graha, Graha>> {
+        val physical = Graha.SEVEN_PHYSICAL
+        val pairs = ArrayList<Pair<Graha, Graha>>(2)
+        for (i in physical.indices) {
+            val a = physical[i]
+            val posA = chart.byGraha[a] ?: continue
+            val lordOfA = AstroConstants.RASIS[posA.rasiIndex].lord
+            if (lordOfA == a) continue
+            for (j in (i + 1) until physical.size) {
+                val b = physical[j]
+                if (lordOfA != b) continue
+                val posB = chart.byGraha[b] ?: continue
+                val lordOfB = AstroConstants.RASIS[posB.rasiIndex].lord
+                if (lordOfB == a) {
+                    pairs += (a to b)
+                }
+            }
+        }
+        return pairs
+    }
+
+    /**
+     * Returns D1 Rasi indices (0..11) owned by [graha] (empty for Rahu, Ketu, Lagna).
+     */
+    fun ownedRasis(graha: Graha): Set<Int> {
+        if (!graha.isPhysicalDrishti) return emptySet()
+        val out = LinkedHashSet<Int>(2)
+        for (r in AstroConstants.RASIS) {
+            if (r.lord == graha) out += r.index
+        }
+        return out
+    }
+
+    /**
+     * Computes D1 sign relationship between Mahadasha lord and Bhukti lord for D1 Dasha Spotlight.
+     * Returns Triple(enLabel, taLabel, colorHex).
+     */
+    fun describeMdBdRelation(mdRasiIndex: Int, bdRasiIndex: Int): Triple<String, String, Long> {
+        val offset = ((bdRasiIndex - mdRasiIndex + 12) % 12) + 1
+        return when (offset) {
+            1 -> Triple("MD–BD: 1/1 CONJ", "தசா–புக்தி: 1/1 இணைவு", 0xFF10B981)
+            5, 9 -> Triple("MD–BD: 5/9 TRINE", "தசா–புக்தி: 5/9 திரிகோணம்", 0xFF10B981)
+            7 -> Triple("MD–BD: 1/7 AXIS", "தசா–புக்தி: 1/7 சமசப்தமம்", 0xFF06B6D4)
+            4, 10 -> Triple("MD–BD: 4/10 KENDRA", "தசா–புக்தி: 4/10 கேந்திரம்", 0xFF3B82F6)
+            3, 11 -> Triple("MD–BD: 3/11 GROWTH", "தசா–புக்தி: 3/11 லாபம்", 0xFF10B981)
+            6, 8 -> Triple("MD–BD: 6/8 CLASH", "தசா–புக்தி: 6/8 சஷ்டாஷ்டகம்", 0xFFEF4444)
+            else -> Triple("MD–BD: 2/12", "தசா–புக்தி: 2/12 விரயம்", 0xFFF59E0B)
+        }
+    }
 }
+

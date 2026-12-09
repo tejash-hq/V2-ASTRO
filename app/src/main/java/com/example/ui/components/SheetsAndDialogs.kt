@@ -1,9 +1,13 @@
 package com.example.ui.components
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +25,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
@@ -253,6 +259,8 @@ fun SavedProfilesBottomSheet(
     onLoadProfile: (SavedProfile) -> Unit,
     onRenameOrUpdate: (String, String, String, Boolean) -> Unit,
     onDeleteProfile: (String) -> Unit,
+    onBackupProfilesToUri: (Uri) -> Unit,
+    onRestoreProfilesFromUri: (Uri) -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = LocalJyotishColors.current
@@ -260,6 +268,22 @@ fun SavedProfilesBottomSheet(
     var newName by remember { mutableStateOf(activeProfileName ?: "") }
     var newNotes by remember { mutableStateOf("") }
     var editingProfile by remember { mutableStateOf<SavedProfile?>(null) }
+
+    val backupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            onBackupProfilesToUri(uri)
+        }
+    }
+
+    val restoreLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onRestoreProfilesFromUri(uri)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -279,6 +303,77 @@ fun SavedProfilesBottomSheet(
                 fontWeight = FontWeight.ExtraBold,
                 color = colors.textPrimary
             )
+
+            // JSON Backup & Restore Controls strictly inside Saved Profiles Sheet header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val cal = java.util.Calendar.getInstance()
+                        val dateStamp = "%04d%02d%02d".format(
+                            java.util.Locale.US,
+                            cal.get(java.util.Calendar.YEAR),
+                            cal.get(java.util.Calendar.MONTH) + 1,
+                            cal.get(java.util.Calendar.DAY_OF_MONTH)
+                        )
+                        backupLauncher.launch("Thirukanidham_Profiles_Backup_$dateStamp.json")
+                    },
+                    enabled = savedProfiles.isNotEmpty(),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    border = BorderStroke(1.dp, colors.accentGold.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .testTag("backup_profiles_json_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FileUpload,
+                        contentDescription = null,
+                        tint = colors.accentGold,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = t(lang, "Backup (.json)", "காப்புப்பிரதி"),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.accentGold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    border = BorderStroke(1.dp, colors.accentIndigo.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .testTag("restore_profiles_json_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FileDownload,
+                        contentDescription = null,
+                        tint = colors.accentIndigo,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = t(lang, "Restore (.json)", "மீட்டெடு"),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.accentIndigo,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
 
             // Save Current Chart Form
             Surface(
