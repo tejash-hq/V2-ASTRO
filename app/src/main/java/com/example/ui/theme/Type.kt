@@ -1,36 +1,20 @@
 package com.example.ui.theme
 
-import android.os.Build
 import androidx.compose.material3.Typography
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.astro.AppLanguage
 
-@OptIn(ExperimentalTextApi::class)
-private fun buildOpticalFontFamily(resId: Int): FontFamily {
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        FontFamily(
-            Font(resId, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
-            Font(resId, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
-            Font(resId, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
-            Font(resId, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
-            Font(resId, FontWeight.ExtraBold, variationSettings = FontVariation.Settings(FontVariation.weight(800))),
-            Font(resId, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(900)))
-        )
-    } else {
-        FontFamily(Font(resId, FontWeight.Normal))
-    }
-}
-
-val MontserratFontFamily: FontFamily = buildOpticalFontFamily(R.font.montserrat)
-val PlusJakartaSansFontFamily: FontFamily = buildOpticalFontFamily(R.font.plus_jakarta_sans)
-val NotoSansTamilFontFamily: FontFamily = buildOpticalFontFamily(R.font.noto_sans_tamil)
+// Bundled static 400-weight TTF fonts declared at FontWeight.Normal so Compose + Android Skia
+// properly apply FontSynthesis.Weight for Bold, ExtraBold, and Black text styles.
+val MontserratFontFamily: FontFamily = FontFamily(Font(R.font.montserrat, FontWeight.Normal))
+val PlusJakartaSansFontFamily: FontFamily = FontFamily(Font(R.font.plus_jakarta_sans, FontWeight.Normal))
+val NotoSansTamilFontFamily: FontFamily = FontFamily(Font(R.font.noto_sans_tamil, FontWeight.Normal))
 
 fun buildJyotishTypography(language: AppLanguage): Typography {
     val headingFamily = if (language == AppLanguage.TA) NotoSansTamilFontFamily else MontserratFontFamily
@@ -41,6 +25,7 @@ fun buildJyotishTypography(language: AppLanguage): Typography {
         headlineMedium = TextStyle(
             fontFamily = headingFamily,
             fontWeight = FontWeight.ExtraBold,
+            fontSynthesis = FontSynthesis.Weight,
             fontSize = 20.sp,
             lineHeight = 26.sp,
             letterSpacing = if (language == AppLanguage.TA) 0.sp else (-0.2).sp
@@ -48,12 +33,14 @@ fun buildJyotishTypography(language: AppLanguage): Typography {
         headlineSmall = TextStyle(
             fontFamily = headingFamily,
             fontWeight = FontWeight.ExtraBold,
+            fontSynthesis = FontSynthesis.Weight,
             fontSize = 17.sp,
             lineHeight = 23.sp
         ),
         titleLarge = TextStyle(
             fontFamily = headingFamily,
             fontWeight = FontWeight.ExtraBold,
+            fontSynthesis = FontSynthesis.Weight,
             fontSize = 16.sp,
             lineHeight = 22.sp,
             letterSpacing = if (language == AppLanguage.TA) 0.sp else 0.2.sp
@@ -61,6 +48,7 @@ fun buildJyotishTypography(language: AppLanguage): Typography {
         titleMedium = TextStyle(
             fontFamily = headingFamily,
             fontWeight = FontWeight.Bold,
+            fontSynthesis = FontSynthesis.Weight,
             fontSize = 13.5.sp,
             lineHeight = 19.sp,
             letterSpacing = headerTracking
@@ -68,6 +56,7 @@ fun buildJyotishTypography(language: AppLanguage): Typography {
         titleSmall = TextStyle(
             fontFamily = headingFamily,
             fontWeight = FontWeight.Bold,
+            fontSynthesis = FontSynthesis.Weight,
             fontSize = 12.sp,
             lineHeight = 16.sp,
             letterSpacing = if (language == AppLanguage.TA) 0.sp else 0.5.sp

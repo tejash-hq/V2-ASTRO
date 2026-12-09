@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -80,7 +81,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -144,20 +147,20 @@ fun JyotishTopAppBar(
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-            // Row 1: Crisp 36.dp Hamburger Menu | Extra-Bold THIRUKANIDHAM | Compact 36.dp Right Controls
+            // Row 1: Crisp 34.dp Hamburger Menu | Single-Pass Auto-Fit Bold THIRUKANIDHAM | Compact 34.dp Right Controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(9.dp),
                     color = colors.elevated,
                     border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier
-                        .padding(end = 10.dp)
+                        .padding(end = 8.dp)
                         .testTag("drawer_menu_button")
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
                         .clickable(onClick = onOpenDrawer)
                 ) {
                     Box(
@@ -168,59 +171,63 @@ fun JyotishTopAppBar(
                             imageVector = Icons.Default.Menu,
                             contentDescription = t(lang, "Open navigation menu", "வழிசெலுத்தல் பட்டி"),
                             tint = colors.accentGold,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
 
-                Text(
-                    text = t(lang, "THIRUKANIDHAM", "திருக்கணிதம்"),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontFamily = if (lang == AppLanguage.TA) NotoSansTamilFontFamily else MontserratFontFamily,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = if (lang == AppLanguage.EN) 1.2.sp else 0.sp
-                    ),
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+                BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 8.dp)
-                )
+                        .padding(end = 6.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    val fittedFontSize = (maxWidth.value / (10.2f * fontScale)).coerceIn(11f, 17f).sp
+                    Text(
+                        text = t(lang, "THIRUKANIDHAM", "திருக்கணிதம்"),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = if (lang == AppLanguage.TA) NotoSansTamilFontFamily else MontserratFontFamily,
+                            fontSize = fittedFontSize,
+                            lineHeight = fittedFontSize * 1.2f,
+                            fontWeight = FontWeight.Black,
+                            fontSynthesis = FontSynthesis.Weight,
+                            letterSpacing = if (lang == AppLanguage.EN) 0.3.sp else 0.sp
+                        ),
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip
+                    )
+                }
 
-                // Right-side controls: uniform 36.dp height & clean 6.dp spacing with zero overlap
+                // Right-side controls: uniform 34.dp height & clean 5.dp spacing
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    // Instant English <-> Tamil Compact Pill (36.dp height, 10.dp horizontal padding)
+                    // Instant English <-> Tamil Compact Pill (34.dp height, 10.dp horizontal padding, text only)
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(9.dp),
                         color = colors.elevated,
                         border = BorderStroke(1.dp, colors.border),
                         modifier = Modifier
                             .testTag("language_toggle_button")
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(9.dp))
                             .clickable(onClick = onToggleLanguage)
                     ) {
-                        Row(
+                        Box(
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Translate,
-                                contentDescription = t(lang, "Switch language", "மொழி மாற்று"),
-                                tint = colors.accentGold,
-                                modifier = Modifier.size(15.dp)
-                            )
                             Text(
                                 text = if (lang == AppLanguage.EN) "தமிழ்" else "EN",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSynthesis = FontSynthesis.Weight
+                                ),
                                 fontWeight = FontWeight.Bold,
                                 color = colors.textPrimary,
                                 maxLines = 1,
@@ -229,16 +236,16 @@ fun JyotishTopAppBar(
                         }
                     }
 
-                    // 5-Color Theme Palette Selector (Uniform 36.dp rounded-square surface)
+                    // 5-Color Theme Palette Selector (Uniform 34.dp rounded-square surface)
                     Box {
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(9.dp),
                             color = colors.elevated,
                             border = BorderStroke(1.dp, colors.accentGold.copy(alpha = 0.5f)),
                             modifier = Modifier
                                 .testTag("theme_palette_button")
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(9.dp))
                                 .clickable { showPaletteMenu = true }
                         ) {
                             Box(
@@ -249,7 +256,7 @@ fun JyotishTopAppBar(
                                     imageVector = Icons.Default.Palette,
                                     contentDescription = t(lang, "Choose color theme", "வண்ணத் தீம் தேர்வு"),
                                     tint = colors.accentGold,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
@@ -326,15 +333,15 @@ fun JyotishTopAppBar(
                         }
                     }
 
-                    // Dark / Light Theme Toggle (Uniform 36.dp rounded-square surface)
+                    // Dark / Light Theme Toggle (Uniform 34.dp rounded-square surface)
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(9.dp),
                         color = colors.elevated,
                         border = BorderStroke(1.dp, colors.border),
                         modifier = Modifier
                             .testTag("theme_toggle_button")
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(9.dp))
                             .clickable { onToggleTheme(colors.isDark) }
                     ) {
                         Box(
@@ -345,7 +352,7 @@ fun JyotishTopAppBar(
                                 imageVector = if (colors.isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
                                 contentDescription = t(lang, "Toggle dark or light theme", "ஒளி / இருள் தீம் மாற்று"),
                                 tint = colors.accentGold,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                         }
                     }
