@@ -209,4 +209,50 @@ class PanchangamAndEnhancementsTest {
             shiftedMoonRasi == snapWithCheck.chandrashtama.secondaryAffectedRasi?.index
         assertEquals(shouldBeFlagged, "Meenakshi" in snapWithCheck.chandrashtama.affectedProfileNames)
     }
+
+    @Test
+    fun panchangamEngine_dynamicGowriKuligaiCategoryAndLiveHoraRefresh() {
+        // June 21, 2026 (Summer Solstice): Chennai vs London have drastically different day lengths
+        val solstice = LocalDateTimeParts(2026, 6, 21, 12, 0, 0)
+        val chennai = LocationAndTimezoneService.CHENNAI_DEFAULT
+        val london = LocationAndTimezoneService.GLOBAL_HUBS.first { it.name.contains("London") }
+
+        val chennaiSnap = PanchangamEngine.computePanchangam(
+            date = solstice,
+            latDeg = chennai.latitude,
+            lonDeg = chennai.longitude,
+            utcOffsetMinutes = 330,
+            ayanamsaType = AyanamsaType.THIRUKANIDHA
+        )
+        val londonSnap = PanchangamEngine.computePanchangam(
+            date = solstice,
+            latDeg = london.latitude,
+            lonDeg = london.longitude,
+            utcOffsetMinutes = 60, // BST
+            ayanamsaType = AyanamsaType.THIRUKANIDHA
+        )
+
+        val chennaiGowriAm = chennaiSnap.dailyTimings.first { it.id == "gowri_morning" }
+        val londonGowriAm = londonSnap.dailyTimings.first { it.id == "gowri_morning" }
+        val chennaiGowriPm = chennaiSnap.dailyTimings.first { it.id == "gowri_evening" }
+        val londonGowriPm = londonSnap.dailyTimings.first { it.id == "gowri_evening" }
+
+        // Dynamic Gowri Nalla Neram must adapt to local astronomical sunrise/sunset (not hardcoded IST)
+        assertTrue(chennaiGowriAm.timeRangeText != londonGowriAm.timeRangeText)
+        assertTrue(chennaiGowriPm.timeRangeText != londonGowriPm.timeRangeText)
+
+        // 3-state DailyTimingCategory: Kuligai is NEUTRAL_REPEAT, Rahu is INAUSPICIOUS, Gowri is AUSPICIOUS
+        val kuligai = chennaiSnap.dailyTimings.first { it.id == "kuligai" }
+        val rahu = chennaiSnap.dailyTimings.first { it.id == "rahu_kalam" }
+        assertEquals(com.example.astro.DailyTimingCategory.NEUTRAL_REPEAT, kuligai.category)
+        assertEquals(com.example.astro.DailyTimingCategory.INAUSPICIOUS, rahu.category)
+        assertEquals(com.example.astro.DailyTimingCategory.AUSPICIOUS, chennaiGowriAm.category)
+
+        // refreshActiveHora updates index and progress smoothly without recomputing snapshot
+        val thirdHora = chennaiSnap.horas[2]
+        val midThirdHoraMs = thirdHora.startMillis + (thirdHora.endMillis - thirdHora.startMillis) / 2L
+        val refreshed = PanchangamEngine.refreshActiveHora(chennaiSnap, midThirdHoraMs)
+        assertEquals(2, refreshed.activeHoraIndex)
+        assertTrue(refreshed.activeHoraProgress in 0.45f..0.55f)
+    }
 }

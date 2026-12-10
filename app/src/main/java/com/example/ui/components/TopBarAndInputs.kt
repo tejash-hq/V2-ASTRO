@@ -518,7 +518,7 @@ fun JyotishNavigationDrawerSheet(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = t(lang, "THIRUKANIDHAM", "திருக்கணிதம்"),
+                        text = t(lang, "MENU", "பட்டியல்"),
                         style = MaterialTheme.typography.headlineSmall.copy(
                             fontFamily = titleFamily,
                             fontWeight = FontWeight.Black,

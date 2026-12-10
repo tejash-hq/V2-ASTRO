@@ -10,6 +10,7 @@ import com.example.astro.Graha
 import com.example.astro.NodeType
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import java.util.UUID
 
 enum class ThemePreference(val id: String) {
@@ -339,8 +340,8 @@ class ProfileRepository(context: Context) {
             ayanamsa: AyanamsaType,
             nodeType: NodeType
         ): String {
-            val dob = "%04d-%02d-%02d".format(dt.year, dt.month, dt.day)
-            val tob = "%02d:%02d:%02d".format(dt.hour, dt.minute, dt.second)
+            val dob = "%04d-%02d-%02d".format(Locale.US, dt.year, dt.month, dt.day)
+            val tob = "%02d:%02d:%02d".format(Locale.US, dt.hour, dt.minute, dt.second)
             val tz = LocationAndTimezoneService.formatUtcOffsetShort(utcOffsetMinutes)
             val builder = Uri.Builder()
                 .scheme("https")
@@ -350,8 +351,8 @@ class ProfileRepository(context: Context) {
                 .appendQueryParameter("tob", tob)
                 .appendQueryParameter("tz", tz)
                 .appendQueryParameter("iana", ianaTimezone)
-                .appendQueryParameter("lat", "%.4f".format(lat))
-                .appendQueryParameter("lon", "%.4f".format(lon))
+                .appendQueryParameter("lat", "%.4f".format(Locale.US, lat))
+                .appendQueryParameter("lon", "%.4f".format(Locale.US, lon))
                 .appendQueryParameter("city", city)
                 .appendQueryParameter("ayanamsa", ayanamsa.id)
                 .appendQueryParameter("node", nodeType.id)
@@ -378,14 +379,14 @@ class ProfileRepository(context: Context) {
             )
             val lagna = chart.lagna
             val moon = chart.moon
-            val dobStr = "%02d/%02d/%04d".format(dt.day, dt.month, dt.year)
-            val tobStr = "%02d:%02d:%02d".format(dt.hour, dt.minute, dt.second)
+            val dobStr = "%02d/%02d/%04d".format(Locale.US, dt.day, dt.month, dt.year)
+            val tobStr = "%02d:%02d:%02d".format(Locale.US, dt.hour, dt.minute, dt.second)
             val tzStr = LocationAndTimezoneService.formatUtcOffset(utcOffsetMinutes)
             val sb = StringBuilder()
             sb.appendLine(if (lang == AppLanguage.TA) "திருக்கணித ஜோதிடம் — ஜாதக சுருக்கம்" else "Thirukanidha Jyotish — Birth Chart")
             if (!profileName.isNullOrBlank()) sb.appendLine("• $profileName")
             sb.appendLine("• $dobStr  $tobStr ($tzStr • $ianaTimezone)")
-            sb.appendLine("• $city (${"%.4f".format(lat)}, ${"%.4f".format(lon)})")
+            sb.appendLine("• $city (${"%.4f".format(Locale.US, lat)}, ${"%.4f".format(Locale.US, lon)})")
             sb.appendLine("• ${if (lang == AppLanguage.TA) "லக்னம்" else "Lagna"}: ${lagna.rasi.name(lang)} ${lagna.formatCompactDeg()}")
             sb.appendLine("• ${if (lang == AppLanguage.TA) "ராசி / நட்சத்திரம்" else "Rasi / Star"}: ${moon.rasi.name(lang)} • ${moon.nakshatra.name(lang)} (${moon.pada})")
             sb.appendLine()

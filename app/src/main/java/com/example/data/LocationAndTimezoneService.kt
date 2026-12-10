@@ -12,6 +12,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -105,7 +106,7 @@ object LocationAndTimezoneService {
         val absMin = abs(offsetMinutes)
         val hh = absMin / 60
         val mm = absMin % 60
-        return "UTC%s%02d:%02d".format(sign, hh, mm)
+        return "UTC%s%02d:%02d".format(Locale.US, sign, hh, mm)
     }
 
     fun formatUtcOffsetShort(offsetMinutes: Int): String {
@@ -113,7 +114,7 @@ object LocationAndTimezoneService {
         val absMin = abs(offsetMinutes)
         val hh = absMin / 60
         val mm = absMin % 60
-        return "%s%02d:%02d".format(sign, hh, mm)
+        return "%s%02d:%02d".format(Locale.US, sign, hh, mm)
     }
 
     fun parseUtcOffsetMinutes(raw: String?): Int? {
@@ -268,7 +269,8 @@ object LocationAndTimezoneService {
                 val tz = TimeZone.getTimeZone(safeTz)
                 val abbr = tz.getDisplayName(
                     tz.inDaylightTime(java.util.Date(zoned.toInstant().toEpochMilli())),
-                    TimeZone.SHORT
+                    TimeZone.SHORT,
+                    Locale.US
                 )
                 return ResolvedTimezoneOffset(safeTz, offsetMin, abbr)
             } catch (_: Throwable) {
@@ -287,7 +289,7 @@ object LocationAndTimezoneService {
         )
         cal.set(Calendar.MILLISECOND, 0)
         val offsetMin = tz.getOffset(cal.timeInMillis) / 60_000
-        val abbr = tz.getDisplayName(tz.inDaylightTime(cal.time), TimeZone.SHORT)
+        val abbr = tz.getDisplayName(tz.inDaylightTime(cal.time), TimeZone.SHORT, Locale.US)
         return ResolvedTimezoneOffset(safeTz, offsetMin, abbr)
     }
 

@@ -412,39 +412,13 @@ fun SouthIndianChartCard(
                                     fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Center
                                 )
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = colors.accentGold.copy(alpha = if (colors.isDark) 0.16f else 0.12f),
-                                    border = BorderStroke(0.8.dp, colors.accentGold.copy(alpha = 0.5f)),
-                                    modifier = Modifier.testTag("courtyard_age_badge")
-                                ) {
-                                    Text(
-                                        text = state.ageBadge(lang),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 9.sp,
-                                            lineHeight = 11.sp,
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        fontWeight = FontWeight.Bold,
-                                        color = colors.accentGold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
-                                    )
-                                }
                                 Text(
-                                    text = "${state.utcOffsetDisplayText} • ${state.cityName}",
+                                    text = state.cityName,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = colors.textSecondary,
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = state.courtyardCoordsText,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = colors.textSecondary,
-                                    textAlign = TextAlign.Center
                                 )
                                 Text(
                                     text = if (lang == AppLanguage.TA) state.ayanamsa.taShort else state.ayanamsa.enShort,

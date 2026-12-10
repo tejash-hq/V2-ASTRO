@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.astro.AppLanguage
 import com.example.astro.ChandrashtamaInfo
+import com.example.astro.DailyTimingCategory
 import com.example.astro.DailyTimingSlot
 import com.example.astro.HoraSlot
 import com.example.astro.PanchangamLimbEntry
@@ -1086,7 +1087,11 @@ private fun TimingSlotTile(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalJyotishColors.current
-    val accent = if (slot.isAuspicious) Color(0xFF10B981) else Color(0xFFEF4444)
+    val accent = when (slot.category) {
+        DailyTimingCategory.AUSPICIOUS -> Color(0xFF10B981)
+        DailyTimingCategory.NEUTRAL_REPEAT -> Color(0xFFF59E0B)
+        DailyTimingCategory.INAUSPICIOUS -> Color(0xFFEF4444)
+    }
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))

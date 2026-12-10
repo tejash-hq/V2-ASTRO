@@ -1,6 +1,7 @@
 package com.example.astro
 
 import androidx.compose.runtime.Immutable
+import java.util.Locale
 import kotlin.math.floor
 
 enum class AppLanguage { EN, TA }
@@ -214,13 +215,13 @@ data class PlanetaryPosition(
         val d = totalSeconds / 3600
         val m = (totalSeconds % 3600) / 60
         val s = totalSeconds % 60
-        return "%02d° %02d' %02d\"".format(d, m, s)
+        return "%02d° %02d' %02d\"".format(Locale.US, d, m, s)
     }
 
     fun formatCompactDeg(): String {
         val d = floor(degreeInSign).toInt()
         val m = floor((degreeInSign - d) * 60.0).toInt()
-        return "%02d°%02d'".format(d, m)
+        return "%02d°%02d'".format(Locale.US, d, m)
     }
 }
 

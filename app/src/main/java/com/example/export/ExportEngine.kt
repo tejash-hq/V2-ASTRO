@@ -127,6 +127,7 @@ object ExportEngine {
     private fun buildFileBaseName(payload: ExportPayload): String {
         val raw = payload.profileName?.trim().takeIf { !it.isNullOrBlank() }
             ?: "%04d%02d%02d_%02d%02d".format(
+                Locale.US,
                 payload.dateTime.year, payload.dateTime.month, payload.dateTime.day,
                 payload.dateTime.hour, payload.dateTime.minute
             )
@@ -300,6 +301,7 @@ object ExportEngine {
         paint.typeface = fonts.numericBold
         paint.textSize = pt(9.5f)
         val dtStr = "%02d/%02d/%04d  %02d:%02d:%02d".format(
+            Locale.US,
             payload.dateTime.day, payload.dateTime.month, payload.dateTime.year,
             payload.dateTime.hour, payload.dateTime.minute, payload.dateTime.second
         )
@@ -310,7 +312,7 @@ object ExportEngine {
         paint.color = pal.textSecondary
         paint.typeface = fonts.bodyNormal
         paint.textSize = pt(8.5f)
-        val coordStr = "${"%.4f".format(payload.latitude)}°, ${"%.4f".format(payload.longitude)}°"
+        val coordStr = "${"%.4f".format(Locale.US, payload.latitude)}°, ${"%.4f".format(Locale.US, payload.longitude)}°"
         val ayanStr = if (lang == AppLanguage.TA) payload.chart.ayanamsaType.taShort else payload.chart.ayanamsaType.enName
         val nodeStr = if (lang == AppLanguage.TA) payload.chart.nodeType.taName else payload.chart.nodeType.enName
         canvas.drawText("${payload.cityName} ($coordStr)  •  $ayanStr  •  $nodeStr", width / 2f, hy, paint)
@@ -621,6 +623,7 @@ object ExportEngine {
         paint.textSize = pt(8.8f)
         canvas.drawText(
             "%02d/%02d/%04d  %02d:%02d".format(
+                Locale.US,
                 payload.dateTime.day, payload.dateTime.month, payload.dateTime.year,
                 payload.dateTime.hour, payload.dateTime.minute
             ),
@@ -687,6 +690,7 @@ object ExportEngine {
         val profileLine = listOfNotNull(
             payload.profileName?.takeIf { it.isNotBlank() },
             "%02d/%02d/%04d  %02d:%02d:%02d (%s)".format(
+                Locale.US,
                 payload.dateTime.day, payload.dateTime.month, payload.dateTime.year,
                 payload.dateTime.hour, payload.dateTime.minute, payload.dateTime.second,
                 LocationAndTimezoneService.formatUtcOffset(payload.utcOffsetMinutes)
@@ -818,7 +822,7 @@ object ExportEngine {
             canvas.drawText(fmtDate(node.endMillis), colX[3], centerY, paint)
 
             // Duration
-            val durStr = "%.1fy".format(node.durationYears)
+            val durStr = "%.1fy".format(Locale.US, node.durationYears)
             paint.color = pal.textSecondary
             canvas.drawText(durStr, colX[4], centerY, paint)
 

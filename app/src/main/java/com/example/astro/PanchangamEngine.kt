@@ -52,13 +52,20 @@ data class VratamTag(
     fun label(lang: AppLanguage): String = if (lang == AppLanguage.TA) taLabel else enLabel
 }
 
+enum class DailyTimingCategory {
+    AUSPICIOUS,
+    NEUTRAL_REPEAT,
+    INAUSPICIOUS
+}
+
 @Immutable
 data class DailyTimingSlot(
     val id: String,
     val titleEn: String,
     val titleTa: String,
     val timeRangeText: String,
-    val isAuspicious: Boolean
+    val category: DailyTimingCategory = DailyTimingCategory.AUSPICIOUS,
+    val isAuspicious: Boolean = category == DailyTimingCategory.AUSPICIOUS
 ) {
     fun title(lang: AppLanguage): String = if (lang == AppLanguage.TA) titleTa else titleEn
 }
@@ -206,6 +213,12 @@ object PanchangamEngine {
     private val YAMA_OCTANT = intArrayOf(4, 3, 2, 1, 0, 6, 5)
     private val KULIGAI_OCTANT = intArrayOf(6, 5, 4, 3, 2, 1, 0)
 
+    // Traditional Tamil Gowri Panchangam auspicious octants (0..7 of Day & Night) for Sun(0)..Sat(6)
+    // Day octants correspond to Amirdha/Uthi/Laabham/Sugam/Dhanam segments of [sunriseMs, sunsetMs]
+    private val GOWRI_DAY_OCTANT = intArrayOf(3, 2, 2, 3, 4, 4, 3)
+    // Night octants correspond to evening auspicious Gowri segments of [sunsetMs, nextSunriseMs]
+    private val GOWRI_NIGHT_OCTANT = intArrayOf(1, 1, 1, 0, 0, 0, 1)
+
     // Traditional Tamil Nalla Neram (Morning, Evening) per weekday Sun(0)..Sat(6)
     private val NALLA_NERAM_MORNING = arrayOf(
         "07:30 AM – 08:30 AM", "06:30 AM – 07:30 AM", "07:30 AM – 08:30 AM",
@@ -214,14 +227,6 @@ object PanchangamEngine {
     private val NALLA_NERAM_EVENING = arrayOf(
         "03:30 PM – 04:30 PM", "04:30 PM – 05:30 PM", "04:30 PM – 05:30 PM",
         "04:30 PM – 05:30 PM", "04:30 PM – 05:30 PM", "04:30 PM – 05:30 PM", "04:30 PM – 05:30 PM"
-    )
-    private val GOWRI_MORNING = arrayOf(
-        "10:30 AM – 11:30 AM", "09:30 AM – 10:30 AM", "11:30 AM – 12:30 PM",
-        "10:30 AM – 11:30 AM", "12:30 PM – 01:30 PM", "12:30 PM – 01:30 PM", "10:30 AM – 11:30 AM"
-    )
-    private val GOWRI_EVENING = arrayOf(
-        "01:30 PM – 02:30 PM", "07:30 PM – 08:30 PM", "07:30 PM – 08:30 PM",
-        "06:30 PM – 07:30 PM", "06:30 PM – 07:30 PM", "06:30 PM – 07:30 PM", "07:30 PM – 08:30 PM"
     )
 
     fun computePanchangam(
@@ -259,11 +264,14 @@ object PanchangamEngine {
         val karanaEntry = computeKaranaLimb(sunriseMs, utcOffsetMinutes, ayanamsaType)
         val vratamTags = detectSpecialVratams(sunriseMs, sunsetMs, ayanamsaType)
 
-        // 4. Daily Timings (Proportional Sunrise-Sunset Rahu/Yama/Kuligai + Tamil Nalla/Gowri Neram)
+        // 4. Daily Timings (Proportional Sunrise-Sunset Rahu/Yama/Kuligai & Astronomical Gowri Nalla Neram)
         val octantMs = ((sunsetMs - sunriseMs).coerceAtLeast(MS_PER_HOUR)) / 8L
+        val nightOctantMs = ((nextSunriseMs - sunsetMs).coerceAtLeast(MS_PER_HOUR)) / 8L
         val rahuStart = sunriseMs + RAHU_OCTANT[weekdayIdx] * octantMs
         val yamaStart = sunriseMs + YAMA_OCTANT[weekdayIdx] * octantMs
         val kuligaiStart = sunriseMs + KULIGAI_OCTANT[weekdayIdx] * octantMs
+        val gowriAmStart = sunriseMs + GOWRI_DAY_OCTANT[weekdayIdx] * octantMs
+        val gowriPmStart = sunsetMs + GOWRI_NIGHT_OCTANT[weekdayIdx] * nightOctantMs
 
         val dailyTimings = listOf(
             DailyTimingSlot(
@@ -271,49 +279,49 @@ object PanchangamEngine {
                 titleEn = "Nalla Neram (Morning)",
                 titleTa = "நல்ல நேரம் (காலை)",
                 timeRangeText = NALLA_NERAM_MORNING[weekdayIdx],
-                isAuspicious = true
+                category = DailyTimingCategory.AUSPICIOUS
             ),
             DailyTimingSlot(
                 id = "nalla_evening",
                 titleEn = "Nalla Neram (Evening)",
                 titleTa = "நல்ல நேரம் (மாலை)",
                 timeRangeText = NALLA_NERAM_EVENING[weekdayIdx],
-                isAuspicious = true
+                category = DailyTimingCategory.AUSPICIOUS
             ),
             DailyTimingSlot(
                 id = "gowri_morning",
                 titleEn = "Gowri Nalla Neram (AM)",
                 titleTa = "கௌரி நல்ல நேரம் (காலை)",
-                timeRangeText = GOWRI_MORNING[weekdayIdx],
-                isAuspicious = true
+                timeRangeText = "${formatLocalTime(gowriAmStart, utcOffsetMinutes)} – ${formatLocalTime(gowriAmStart + octantMs, utcOffsetMinutes)}",
+                category = DailyTimingCategory.AUSPICIOUS
             ),
             DailyTimingSlot(
                 id = "gowri_evening",
                 titleEn = "Gowri Nalla Neram (PM)",
                 titleTa = "கௌரி நல்ல நேரம் (மாலை)",
-                timeRangeText = GOWRI_EVENING[weekdayIdx],
-                isAuspicious = true
+                timeRangeText = "${formatLocalTime(gowriPmStart, utcOffsetMinutes)} – ${formatLocalTime(gowriPmStart + nightOctantMs, utcOffsetMinutes)}",
+                category = DailyTimingCategory.AUSPICIOUS
             ),
             DailyTimingSlot(
                 id = "rahu_kalam",
                 titleEn = "Rahu Kalam",
                 titleTa = "ராகு காலம்",
                 timeRangeText = "${formatLocalTime(rahuStart, utcOffsetMinutes)} – ${formatLocalTime(rahuStart + octantMs, utcOffsetMinutes)}",
-                isAuspicious = false
+                category = DailyTimingCategory.INAUSPICIOUS
             ),
             DailyTimingSlot(
                 id = "yamagandam",
                 titleEn = "Yamagandam",
                 titleTa = "எமகண்டம்",
                 timeRangeText = "${formatLocalTime(yamaStart, utcOffsetMinutes)} – ${formatLocalTime(yamaStart + octantMs, utcOffsetMinutes)}",
-                isAuspicious = false
+                category = DailyTimingCategory.INAUSPICIOUS
             ),
             DailyTimingSlot(
                 id = "kuligai",
                 titleEn = "Kuligai",
                 titleTa = "குளிகை",
                 timeRangeText = "${formatLocalTime(kuligaiStart, utcOffsetMinutes)} – ${formatLocalTime(kuligaiStart + octantMs, utcOffsetMinutes)}",
-                isAuspicious = true
+                category = DailyTimingCategory.NEUTRAL_REPEAT
             )
         )
 
@@ -362,6 +370,26 @@ object PanchangamEngine {
             activeHoraProgress = activeProgress,
             chandrashtama = chandrashtama
         )
+    }
+
+    /**
+     * Lightweight O(24) live clock refresh for Active Hora index and progress bar
+     * without re-running astronomical limb or ephemeris calculations.
+     */
+    fun refreshActiveHora(
+        snapshot: PanchangamSnapshot,
+        nowEpochMillis: Long = System.currentTimeMillis()
+    ): PanchangamSnapshot {
+        val activeIdx = snapshot.horas.indexOfFirst { it.contains(nowEpochMillis) }.takeIf { it >= 0 }
+        val activeProgress = activeIdx?.let { snapshot.horas[it].progressFraction(nowEpochMillis) } ?: 0f
+        return if (activeIdx == snapshot.activeHoraIndex && activeProgress == snapshot.activeHoraProgress) {
+            snapshot
+        } else {
+            snapshot.copy(
+                activeHoraIndex = activeIdx,
+                activeHoraProgress = activeProgress
+            )
+        }
     }
 
     /**

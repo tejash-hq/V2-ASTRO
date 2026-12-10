@@ -69,6 +69,7 @@ import com.example.ui.DashaUiState
 import com.example.ui.FlatDashaRow
 import com.example.ui.theme.LocalJyotishColors
 import com.example.ui.theme.grahaPillPalette
+import java.util.Locale
 
 /**
  * Pure VisualTransformation that renders up to 8 raw digits ("11032010") as "11/03/2010"
@@ -147,102 +148,117 @@ fun VimshottariDashaHeaderCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Header Row: Title + ACTIVE NOW pill + Jump to Current Dasha
-            FlowRow(
+            // Header Row: Title + ACTIVE NOW pill
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Text(
+                    text = caps(lang, "Vimshottari Dasha Tree", "விம்ஷோத்தரி தசை"),
+                    style = MaterialTheme.typography.titleMedium.copy(letterSpacing = capsSpacing),
+                    fontWeight = FontWeight.ExtraBold,
+                    color = colors.textPrimary
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = colors.accentGold.copy(alpha = 0.16f),
+                    border = BorderStroke(0.9.dp, colors.accentGold.copy(alpha = 0.6f))
                 ) {
                     Text(
-                        text = caps(lang, "Vimshottari Dasha Tree", "விம்ஷோத்தரி தசை"),
-                        style = MaterialTheme.typography.titleMedium.copy(letterSpacing = capsSpacing),
-                        fontWeight = FontWeight.ExtraBold,
-                        color = colors.textPrimary
+                        text = caps(lang, "Active Now", "நடப்பு"),
+                        fontSize = 9.5.sp,
+                        letterSpacing = if (lang == AppLanguage.EN) 0.85.sp else 0.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.accentGold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                     )
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = colors.accentGold.copy(alpha = 0.16f),
-                        border = BorderStroke(0.9.dp, colors.accentGold.copy(alpha = 0.6f))
+                }
+            }
+
+            // Precomputed Current Active Mahadasha -> Bhukti -> Antaram line
+            state.currentActivePath?.let { path ->
+                val activeChainText = if (lang == AppLanguage.TA) {
+                    "[ நடப்பு ${path.maha.lord.taName} → ${path.bhukti.lord.taName} → ${path.antaram.lord.taName} ]"
+                } else {
+                    "[ CURRENT ${path.maha.lord.enName.uppercase(Locale.US)} → ${path.bhukti.lord.enName.uppercase(Locale.US)} → ${path.antaram.lord.enName.uppercase(Locale.US)} ]"
+                }
+                Text(
+                    text = activeChainText,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        letterSpacing = if (lang == AppLanguage.EN) 0.6.sp else 0.sp
+                    ),
+                    fontWeight = FontWeight.ExtraBold,
+                    color = colors.accentGold,
+                    modifier = Modifier.testTag("dasha_current_active_chain")
+                )
+            }
+
+            // Action Controls Row: D1 SPOTLIGHT + Jump to Current Dasha
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // Compact D1 SPOTLIGHT toggle chip
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (isSpotlightEnabled) colors.accentGold else colors.elevated,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (isSpotlightEnabled) colors.accentGold else colors.accentGold.copy(alpha = 0.6f)
+                    ),
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(onClick = onToggleSpotlight)
+                        .testTag("d1_spotlight_toggle_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = if (isSpotlightEnabled) colors.onAccentPrimary else colors.accentGold,
+                            modifier = Modifier.size(14.dp)
+                        )
                         Text(
-                            text = caps(lang, "Active Now", "நடப்பு"),
-                            fontSize = 9.5.sp,
-                            letterSpacing = if (lang == AppLanguage.EN) 0.85.sp else 0.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.accentGold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            text = caps(lang, "D1 Spotlight", "தசா ஒளிர்வு"),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                letterSpacing = if (lang == AppLanguage.EN) 0.65.sp else 0.sp
+                            ),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isSpotlightEnabled) colors.onAccentPrimary else colors.accentGold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                OutlinedButton(
+                    onClick = onJumpToCurrent,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    border = BorderStroke(1.dp, colors.accentIndigo.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .height(34.dp)
+                        .testTag("jump_current_dasha_button")
                 ) {
-                    // Compact D1 SPOTLIGHT toggle chip
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (isSpotlightEnabled) colors.accentGold else colors.elevated,
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (isSpotlightEnabled) colors.accentGold else colors.accentGold.copy(alpha = 0.6f)
-                        ),
-                        modifier = Modifier
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable(onClick = onToggleSpotlight)
-                            .testTag("d1_spotlight_toggle_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = null,
-                                tint = if (isSpotlightEnabled) colors.onAccentPrimary else colors.accentGold,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = caps(lang, "D1 Spotlight", "தசா ஒளிர்வு"),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    letterSpacing = if (lang == AppLanguage.EN) 0.65.sp else 0.sp
-                                ),
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (isSpotlightEnabled) colors.onAccentPrimary else colors.accentGold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-
-                    OutlinedButton(
-                        onClick = onJumpToCurrent,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        border = BorderStroke(1.dp, colors.accentIndigo.copy(alpha = 0.65f)),
-                        modifier = Modifier
-                            .height(34.dp)
-                            .testTag("jump_current_dasha_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.MyLocation,
-                            contentDescription = null,
-                            tint = colors.accentIndigo,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = t(lang, "Jump to Current Dasha", "நடப்பு தசைக்கு செல்"),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.accentIndigo
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.MyLocation,
+                        contentDescription = null,
+                        tint = colors.accentIndigo,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = t(lang, "Jump to Current Dasha", "நடப்பு தசைக்கு செல்"),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.accentIndigo
+                    )
                 }
             }
 

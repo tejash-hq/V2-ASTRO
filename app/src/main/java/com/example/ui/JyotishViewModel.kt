@@ -176,6 +176,7 @@ data class DashaUiState(
     val lookupResetToken: Int = 0,
     val dashaLookupError: String? = null,
     val dashaLookupSummary: ActiveDashaPath? = null,
+    val currentActivePath: ActiveDashaPath? = null,
     val scrollToDashaIdEvent: String? = null
 )
 
@@ -367,6 +368,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         val initialDasha = VimshottariDashaEngine.buildTree(epochMs, initialChart.moon.siderealLongitude)
         val (initialVargaMap, initialLagnaRasi) = computeVargaDistribution(initialChart, VargaType.D1)
         val (initialFormattedPositions, initialParivartana) = formatPositionRowsAndParivartana(initialChart)
+        val initNowMs = System.currentTimeMillis()
+        val initialCurrentActivePath = VimshottariDashaEngine.findActiveAntaramPath(initialDasha, initNowMs)
         val initialFlatRows = flattenDashaTree(
             tree = initialDasha,
             expandedIds = emptySet(),
@@ -375,7 +378,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
             targetLookupMillis = null,
             targetLookupDateLabel = null,
             utcOffsetMinutes = resolvedTz.offsetMinutes,
-            nowMs = System.currentTimeMillis()
+            nowMs = initNowMs
         )
 
         _chartState = MutableStateFlow(
@@ -410,7 +413,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         _dashaState = MutableStateFlow(
             DashaUiState(
                 dashaTree = initialDasha,
-                flatVisibleRows = initialFlatRows
+                flatVisibleRows = initialFlatRows,
+                currentActivePath = initialCurrentActivePath
             )
         )
         dashaState = _dashaState.asStateFlow()
@@ -1845,14 +1849,50 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         _panchangamState.update { it.copy(isHoraListExpanded = !it.isHoraListExpanded) }
     }
 
-    private fun recomputePanchangamAsync() {
+    /**
+     * Silent 60-second live clock refresh for Active Hora banner & progress bar
+     * without toggling isComputing (zero spinner flash). If the clock crosses nextSunriseMillis
+     * while viewing today's Panchangam, triggers a silent background snapshot refresh.
+     */
+    fun refreshPanchangamLiveClock() {
+        val state = _panchangamState.value
+        val snap = state.snapshot ?: return
+        val nowMs = System.currentTimeMillis()
+        if (nowMs >= snap.nextSunriseMillis) {
+            val todayParts = LocationAndTimezoneService.nowInTimezone(state.ianaTimezone)
+            val isViewingYesterdayOrToday = state.selectedDate.year == todayParts.year &&
+                state.selectedDate.month == todayParts.month &&
+                abs(todayParts.day - state.selectedDate.day) <= 1
+            if (isViewingYesterdayOrToday && (state.selectedDate.day != todayParts.day || nowMs >= snap.nextSunriseMillis)) {
+                val refreshedDate = todayParts.copy(hour = 12, minute = 0, second = 0)
+                val resolved = LocationAndTimezoneService.computeHistoricalOffset(state.ianaTimezone, refreshedDate)
+                _panchangamState.update {
+                    it.copy(
+                        selectedDate = refreshedDate,
+                        utcOffsetMinutes = resolved.offsetMinutes,
+                        utcOffsetDisplayText = LocationAndTimezoneService.formatUtcOffset(resolved.offsetMinutes)
+                    )
+                }
+                recomputePanchangamAsync(silent = true)
+                return
+            }
+        }
+        val refreshedSnap = PanchangamEngine.refreshActiveHora(snap, nowMs)
+        if (refreshedSnap !== snap) {
+            _panchangamState.update { it.copy(snapshot = refreshedSnap) }
+        }
+    }
+
+    private fun recomputePanchangamAsync(silent: Boolean = false) {
         panchangamJob?.cancel()
         val pState = _panchangamState.value
         val ayan = _chartState.value.ayanamsa
         val saved = _chartState.value.savedProfiles.items
 
         panchangamJob = viewModelScope.launch {
-            _panchangamState.update { it.copy(isComputing = true) }
+            if (!silent) {
+                _panchangamState.update { it.copy(isComputing = true) }
+            }
             val snap = withContext(Dispatchers.Default) {
                 PanchangamEngine.computePanchangam(
                     date = pState.selectedDate,
@@ -2133,6 +2173,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 val (vargaMap, lagnaIdx) = computeVargaDistribution(nextChart, targetVarga)
                 val (formattedPos, parivartanaPairs) = formatPositionRowsAndParivartana(nextChart)
                 val ayanText = formatAyanamsaDeg(nextChart.ayanamsaDeg)
+                val currentActivePath = VimshottariDashaEngine.findActiveAntaramPath(nextDasha, nowMs)
                 val flatRows = flattenDashaTree(
                     tree = nextDasha,
                     expandedIds = if (resetVargaAndDrishti) emptySet() else dState.expandedDashaIds.set,
@@ -2143,7 +2184,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                     utcOffsetMinutes = offsetMin,
                     nowMs = nowMs
                 )
-                ComputedChartBundle(nextChart, formattedPos, parivartanaPairs, ayanText, nextDasha, flatRows, vargaMap, lagnaIdx)
+                ComputedChartBundle(nextChart, formattedPos, parivartanaPairs, ayanText, nextDasha, flatRows, currentActivePath, vargaMap, lagnaIdx)
             }
 
             _chartState.update {
@@ -2160,7 +2201,8 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
             _dashaState.update {
                 it.copy(
                     dashaTree = result.dashaTree,
-                    flatVisibleRows = result.flatDashaRows
+                    flatVisibleRows = result.flatDashaRows,
+                    currentActivePath = result.currentActivePath
                 )
             }
 
@@ -2189,6 +2231,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         val ayanamsaText: String,
         val dashaTree: VimshottariTree,
         val flatDashaRows: ImmutableList<FlatDashaRow>,
+        val currentActivePath: ActiveDashaPath?,
         val vargaBodiesByRasi: ImmutableMap<Int, ImmutableList<PlanetaryPosition>>,
         val vargaLagnaRasiIndex: Int
     )

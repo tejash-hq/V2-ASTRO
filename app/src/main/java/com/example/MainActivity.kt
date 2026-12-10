@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.astro.AppLanguage
 import com.example.astro.AppMode
+import com.example.astro.PoruthamStatus
 import com.example.export.ExportFormat
 import com.example.ui.AppearanceUiState
 import com.example.ui.JyotishViewModel
@@ -65,6 +66,7 @@ import com.example.ui.components.PanchangamDateAndCityCard
 import com.example.ui.components.PanchangamFiveLimbsCard
 import com.example.ui.components.PanchangamLiveHoraBannerCard
 import com.example.ui.components.PlanetaryPositionsTableCard
+import com.example.ui.components.PoruthamAllHarmoniousBannerCard
 import com.example.ui.components.PoruthamClashCheckRow
 import com.example.ui.components.PoruthamClashHeaderCard
 import com.example.ui.components.PoruthamInputsSection
@@ -84,6 +86,7 @@ import com.example.ui.components.TimeMachineSandboxCard
 import com.example.ui.components.VimshottariDashaHeaderCard
 import com.example.ui.theme.LocalJyotishColors
 import com.example.ui.theme.ThirukanidhaTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class CityPickerTarget {
@@ -142,6 +145,7 @@ private fun ThirukanidhaAppRoot(
 
     var cityPickerTarget by remember { mutableStateOf<CityPickerTarget?>(null) }
     var showProfilesSheet by remember { mutableStateOf(false) }
+    var poruthamProfilePickerForBride by remember { mutableStateOf<Boolean?>(null) }
 
     // Back closes navigation drawer first; otherwise returns smoothly to Mode 1 Birth Chart
     BackHandler(enabled = drawerState.isOpen) {
@@ -236,6 +240,9 @@ private fun ThirukanidhaAppRoot(
                         Mode3PoruthamLazyList(
                             viewModel = viewModel,
                             lang = appearance.language,
+                            onRequestLoadProfileSheet = { isBride ->
+                                poruthamProfilePickerForBride = isBride
+                            },
                             onOpenCityPicker = { isBride ->
                                 cityPickerTarget = if (isBride) {
                                     CityPickerTarget.PORUTHAM_BRIDE
@@ -271,6 +278,15 @@ private fun ThirukanidhaAppRoot(
             viewModel = viewModel,
             lang = appearance.language,
             onDismiss = { showProfilesSheet = false }
+        )
+    }
+
+    poruthamProfilePickerForBride?.let { isBride ->
+        PoruthamSavedProfilePickerHost(
+            viewModel = viewModel,
+            isBride = isBride,
+            lang = appearance.language,
+            onDismiss = { poruthamProfilePickerForBride = null }
         )
     }
 }
@@ -396,6 +412,14 @@ private fun Mode4PanchangamLazyList(
 ) {
     val panchangamState by viewModel.panchangamState.collectAsStateWithLifecycle()
     val lazyListState = rememberLazyListState()
+
+    // Live 60-second Hora clock ticker while Panchangam screen is visible
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            viewModel.refreshPanchangamLiveClock()
+        }
+    }
 
     LazyColumn(
         state = lazyListState,
@@ -532,11 +556,14 @@ private fun Mode2TimeMachineLazyList(
 private fun Mode3PoruthamLazyList(
     viewModel: JyotishViewModel,
     lang: AppLanguage,
+    onRequestLoadProfileSheet: (Boolean) -> Unit,
     onOpenCityPicker: (Boolean) -> Unit
 ) {
     val poruthamState by viewModel.poruthamState.collectAsStateWithLifecycle()
-    val chartState by viewModel.chartState.collectAsStateWithLifecycle()
     val lazyListState = rememberLazyListState()
+    val nonHarmoniousChecks = remember(poruthamState.clashChecks) {
+        poruthamState.clashChecks.items.filter { it.status != PoruthamStatus.HARMONIOUS }
+    }
 
     LazyColumn(
         state = lazyListState,
@@ -549,9 +576,8 @@ private fun Mode3PoruthamLazyList(
         item(key = "porutham_inputs", contentType = "porutham_inputs") {
             PoruthamInputsSection(
                 state = poruthamState,
-                savedProfiles = chartState.savedProfiles,
                 lang = lang,
-                onLoadProfile = viewModel::loadSavedProfileIntoPorutham,
+                onRequestLoadProfileSheet = onRequestLoadProfileSheet,
                 onDateSelected = viewModel::updatePoruthamDate,
                 onTimeSelected = viewModel::updatePoruthamTime,
                 onOpenCityPicker = onOpenCityPicker,
@@ -588,15 +614,21 @@ private fun Mode3PoruthamLazyList(
                 )
             }
 
-            items(
-                items = poruthamState.clashChecks.items,
-                key = { it.id },
-                contentType = { "porutham_clash_row" }
-            ) { check ->
-                PoruthamClashCheckRow(
-                    check = check,
-                    lang = lang
-                )
+            if (nonHarmoniousChecks.isEmpty()) {
+                item(key = "porutham_all_harmonious", contentType = "porutham_all_harmonious") {
+                    PoruthamAllHarmoniousBannerCard(lang = lang)
+                }
+            } else {
+                items(
+                    items = nonHarmoniousChecks,
+                    key = { it.id },
+                    contentType = { "porutham_clash_row" }
+                ) { check ->
+                    PoruthamClashCheckRow(
+                        check = check,
+                        lang = lang
+                    )
+                }
             }
 
             item(key = "porutham_timeline", contentType = "porutham_timeline") {
@@ -909,6 +941,26 @@ private fun SavedProfilesSheetHost(
         onDeleteProfile = viewModel::deleteProfile,
         onBackupProfilesToUri = { uri -> viewModel.backupProfilesToUri(context, uri) },
         onRestoreProfilesFromUri = { uri -> viewModel.restoreProfilesFromUri(context, uri) },
+        onDismiss = onDismiss
+    )
+}
+
+@Composable
+private fun PoruthamSavedProfilePickerHost(
+    viewModel: JyotishViewModel,
+    isBride: Boolean,
+    lang: AppLanguage,
+    onDismiss: () -> Unit
+) {
+    val chartState by viewModel.chartState.collectAsStateWithLifecycle()
+    SavedProfilesBottomSheet(
+        savedProfiles = chartState.savedProfiles,
+        profileSearchMeta = chartState.savedProfileSearchMetadata,
+        activeProfileId = null,
+        activeProfileName = null,
+        lang = lang,
+        isPickerOnly = true,
+        onLoadProfile = { profile -> viewModel.loadSavedProfileIntoPorutham(isBride, profile) },
         onDismiss = onDismiss
     )
 }

@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -99,7 +98,6 @@ import com.example.astro.ParallelTimelineSegment
 import com.example.astro.PlanetaryPosition
 import com.example.astro.PoruthamAnalysis
 import com.example.astro.PoruthamStatus
-import com.example.data.SavedProfile
 import com.example.ui.BilingualStrings
 import com.example.ui.BilingualStrings.caps
 import com.example.ui.BilingualStrings.capsIfEn
@@ -121,9 +119,8 @@ import java.util.TimeZone
 @Composable
 fun PoruthamInputsSection(
     state: PoruthamUiState,
-    savedProfiles: ImmutableList<SavedProfile>,
     lang: AppLanguage,
-    onLoadProfile: (Boolean, SavedProfile) -> Unit,
+    onRequestLoadProfileSheet: (Boolean) -> Unit,
     onDateSelected: (Boolean, Int, Int, Int) -> Unit,
     onTimeSelected: (Boolean, Int, Int, Int) -> Unit,
     onOpenCityPicker: (Boolean) -> Unit,
@@ -150,9 +147,8 @@ fun PoruthamInputsSection(
                 PoruthamPersonInputCard(
                     isBride = true,
                     person = state.bride,
-                    savedProfiles = savedProfiles,
                     lang = lang,
-                    onLoadProfile = { onLoadProfile(true, it) },
+                    onRequestLoadProfileSheet = { onRequestLoadProfileSheet(true) },
                     onDateSelected = { y, m, d -> onDateSelected(true, y, m, d) },
                     onTimeSelected = { h, m, s -> onTimeSelected(true, h, m, s) },
                     onOpenCityPicker = { onOpenCityPicker(true) },
@@ -183,9 +179,8 @@ fun PoruthamInputsSection(
                 PoruthamPersonInputCard(
                     isBride = false,
                     person = state.groom,
-                    savedProfiles = savedProfiles,
                     lang = lang,
-                    onLoadProfile = { onLoadProfile(false, it) },
+                    onRequestLoadProfileSheet = { onRequestLoadProfileSheet(false) },
                     onDateSelected = { y, m, d -> onDateSelected(false, y, m, d) },
                     onTimeSelected = { h, m, s -> onTimeSelected(false, h, m, s) },
                     onOpenCityPicker = { onOpenCityPicker(false) },
@@ -197,9 +192,8 @@ fun PoruthamInputsSection(
             PoruthamPersonInputCard(
                 isBride = true,
                 person = state.bride,
-                savedProfiles = savedProfiles,
                 lang = lang,
-                onLoadProfile = { onLoadProfile(true, it) },
+                onRequestLoadProfileSheet = { onRequestLoadProfileSheet(true) },
                 onDateSelected = { y, m, d -> onDateSelected(true, y, m, d) },
                 onTimeSelected = { h, m, s -> onTimeSelected(true, h, m, s) },
                 onOpenCityPicker = { onOpenCityPicker(true) },
@@ -239,9 +233,8 @@ fun PoruthamInputsSection(
             PoruthamPersonInputCard(
                 isBride = false,
                 person = state.groom,
-                savedProfiles = savedProfiles,
                 lang = lang,
-                onLoadProfile = { onLoadProfile(false, it) },
+                onRequestLoadProfileSheet = { onRequestLoadProfileSheet(false) },
                 onDateSelected = { y, m, d -> onDateSelected(false, y, m, d) },
                 onTimeSelected = { h, m, s -> onTimeSelected(false, h, m, s) },
                 onOpenCityPicker = { onOpenCityPicker(false) },
@@ -446,9 +439,8 @@ fun PoruthamInputsSection(
 private fun PoruthamPersonInputCard(
     isBride: Boolean,
     person: PoruthamPersonState,
-    savedProfiles: ImmutableList<SavedProfile>,
     lang: AppLanguage,
-    onLoadProfile: (SavedProfile) -> Unit,
+    onRequestLoadProfileSheet: () -> Unit,
     onDateSelected: (Int, Int, Int) -> Unit,
     onTimeSelected: (Int, Int, Int) -> Unit,
     onOpenCityPicker: () -> Unit,
@@ -463,7 +455,6 @@ private fun PoruthamPersonInputCard(
         caps(lang, "Groom", "ஆண்")
     }
 
-    var showProfileMenu by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimeDialog by remember { mutableStateOf(false) }
 
@@ -479,18 +470,15 @@ private fun PoruthamPersonInputCard(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Card Header: Role + Optional Profile Name + Load Saved Profile Button
+            // Card Header: Balanced 3-slot Row — Role (Left) | Centered Profile Name (Middle) | Load Profile (Right)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 6.dp)
+                    modifier = Modifier.wrapContentWidth()
                 ) {
                     Box(
                         modifier = Modifier
@@ -499,112 +487,66 @@ private fun PoruthamPersonInputCard(
                             .background(roleAccent)
                     )
                     Text(
-                        text = if (!person.profileName.isNullOrBlank()) {
-                            "$roleTitle • ${person.profileName}"
-                        } else {
-                            roleTitle
-                        },
+                        text = roleTitle,
                         style = MaterialTheme.typography.titleSmall.copy(letterSpacing = capsSpacing),
                         fontWeight = FontWeight.ExtraBold,
                         color = colors.textPrimary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = false
                     )
                 }
 
-                Box {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = colors.elevated,
-                        border = BorderStroke(1.dp, colors.accentGold.copy(alpha = 0.5f)),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { showProfileMenu = true }
-                            .testTag(if (isBride) "porutham_load_bride_profile" else "porutham_load_groom_profile")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Bookmark,
-                                contentDescription = null,
-                                tint = colors.accentGold,
-                                modifier = Modifier.size(13.dp)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!person.profileName.isNullOrBlank()) {
+                        Text(
+                            text = person.profileName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.accentGold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag(
+                                if (isBride) "porutham_bride_profile_name" else "porutham_groom_profile_name"
                             )
-                            Text(
-                                text = t(lang, "Load Profile", "சேமித்தவை"),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                        )
                     }
+                }
 
-                    DropdownMenu(
-                        expanded = showProfileMenu,
-                        onDismissRequest = { showProfileMenu = false },
-                        containerColor = colors.card
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = colors.elevated,
+                    border = BorderStroke(1.dp, colors.accentGold.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .wrapContentWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onRequestLoadProfileSheet)
+                        .testTag(if (isBride) "porutham_load_bride_profile" else "porutham_load_groom_profile")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        if (savedProfiles.isEmpty()) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = t(lang, "No saved profiles yet", "சேமித்த ஜாதகங்கள் இல்லை"),
-                                        color = colors.textSecondary
-                                    )
-                                },
-                                onClick = { showProfileMenu = false }
-                            )
-                        } else {
-                            savedProfiles.items.forEach { prof ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                if (prof.isPinned) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Star,
-                                                        contentDescription = t(lang, "Pinned favorite", "பிடித்தவை"),
-                                                        tint = Color(0xFFF59E0B),
-                                                        modifier = Modifier.size(14.dp)
-                                                    )
-                                                }
-                                                Text(
-                                                    text = prof.name,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = colors.textPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            Text(
-                                                text = "%02d/%02d/%04d %02d:%02d • %s".format(
-                                                    prof.dateTime.day,
-                                                    prof.dateTime.month,
-                                                    prof.dateTime.year,
-                                                    prof.dateTime.hour,
-                                                    prof.dateTime.minute,
-                                                    prof.cityName
-                                                ),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.textSecondary
-                                            )
-                                        }
-                                    },
-                                    onClick = {
-                                        showProfileMenu = false
-                                        onLoadProfile(prof)
-                                    }
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.Default.Bookmark,
+                            contentDescription = null,
+                            tint = colors.accentGold,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = t(lang, "Load Profile", "சேமித்தவை"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
@@ -1524,6 +1466,45 @@ fun PoruthamClashCheckRow(
     }
 }
 
+@Composable
+fun PoruthamAllHarmoniousBannerCard(lang: AppLanguage) {
+    val colors = LocalJyotishColors.current
+    val emerald = Color(0xFF10B981)
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = emerald.copy(alpha = if (colors.isDark) 0.13f else 0.09f),
+        border = BorderStroke(1.dp, emerald.copy(alpha = 0.5f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("porutham_all_harmonious_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.CheckCircle,
+                contentDescription = null,
+                tint = emerald,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = t(
+                    lang,
+                    "All 7 Lagna & aspect checks are harmonious — no clashes detected.",
+                    "அனைத்து 7 லக்ன & பார்வை சோதனைகளும் இணக்கமாக உள்ளன — மோதல் இல்லை."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary
+            )
+        }
+    }
+}
+
 /**
  * Mode 3 Section 4: 30-Year Parallel Dasha Timeline Comparison, Asymmetric Clashes,
  * Double Challenging Windows, and Dasha Sandhi Overlaps.
@@ -1557,7 +1538,7 @@ fun PoruthamTimelineAndSandhiCard(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = caps(lang, "30-Year Parallel Dasha & Dasha Sandhi", "30 ஆண்டு தசா ஒத்திசைவு & தசா சந்தி"),
+                    text = caps(lang, "30-Year Parallel Dasha", "30 ஆண்டு தசா ஒத்திசைவு"),
                     style = MaterialTheme.typography.titleMedium.copy(letterSpacing = capsSpacing),
                     fontWeight = FontWeight.ExtraBold,
                     color = colors.textPrimary

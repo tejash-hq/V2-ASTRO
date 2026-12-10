@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
@@ -60,8 +62,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -112,32 +116,70 @@ fun CitySearchBottomSheet(
                 color = colors.textPrimary
             )
 
-            OutlinedTextField(
+            val searchInteractionSource = remember { MutableInteractionSource() }
+            val searchColors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = colors.accentGold,
+                unfocusedBorderColor = colors.border,
+                focusedTextColor = colors.textPrimary,
+                unfocusedTextColor = colors.textPrimary
+            )
+            BasicTextField(
                 value = query,
                 onValueChange = onQueryChange,
-                placeholder = {
-                    Text(t(lang, "Type city name (e.g. Thanjavur, London, Tokyo)…", "ஊர் பெயரை உள்ளிடவும்…"))
-                },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (isSearching) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    } else if (query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear search")
-                        }
-                    }
-                },
                 singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = colors.accentGold,
-                    unfocusedBorderColor = colors.border,
-                    focusedTextColor = colors.textPrimary,
-                    unfocusedTextColor = colors.textPrimary
-                ),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
+                cursorBrush = SolidColor(colors.accentGold),
+                interactionSource = searchInteractionSource,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("city_search_field")
+                    .height(46.dp)
+                    .testTag("city_search_field"),
+                decorationBox = { innerTextField ->
+                    OutlinedTextFieldDefaults.DecorationBox(
+                        value = query,
+                        innerTextField = innerTextField,
+                        enabled = true,
+                        singleLine = true,
+                        visualTransformation = VisualTransformation.None,
+                        interactionSource = searchInteractionSource,
+                        placeholder = {
+                            Text(
+                                text = t(lang, "Type city name (e.g. Thanjavur, London, Tokyo)…", "ஊர் பெயரை உள்ளிடவும்…"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = null,
+                                tint = colors.accentGold,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            if (isSearching) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else if (query.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { onQueryChange("") },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Clear search",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        colors = searchColors
+                    )
+                }
             )
 
             LazyColumn(
@@ -242,7 +284,7 @@ private fun CityRowItem(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${"%.4f".format(city.latitude)}°, ${"%.4f".format(city.longitude)}° • ${city.ianaTimezone}",
+                        text = "${"%.4f".format(Locale.US, city.latitude)}°, ${"%.4f".format(Locale.US, city.longitude)}° • ${city.ianaTimezone}",
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = colors.textSecondary
                     )
@@ -260,13 +302,14 @@ fun SavedProfilesBottomSheet(
     activeProfileId: String?,
     activeProfileName: String?,
     lang: AppLanguage,
-    onSaveProfile: (String, String) -> Unit,
+    isPickerOnly: Boolean = false,
+    onSaveProfile: (String, String) -> Unit = { _, _ -> },
     onLoadProfile: (SavedProfile) -> Unit,
-    onTogglePinProfile: (String) -> Unit,
-    onRenameOrUpdate: (String, String, String, Boolean) -> Unit,
-    onDeleteProfile: (String) -> Unit,
-    onBackupProfilesToUri: (Uri) -> Unit,
-    onRestoreProfilesFromUri: (Uri) -> Unit,
+    onTogglePinProfile: (String) -> Unit = {},
+    onRenameOrUpdate: (String, String, String, Boolean) -> Unit = { _, _, _, _ -> },
+    onDeleteProfile: (String) -> Unit = {},
+    onBackupProfilesToUri: (Uri) -> Unit = {},
+    onRestoreProfilesFromUri: (Uri) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val colors = LocalJyotishColors.current
@@ -329,138 +372,144 @@ fun SavedProfilesBottomSheet(
                 color = colors.textPrimary
             )
 
-            // JSON Backup & Restore Controls strictly inside Saved Profiles Sheet header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        val cal = java.util.Calendar.getInstance()
-                        val dateStamp = "%04d%02d%02d".format(
-                            java.util.Locale.US,
-                            cal.get(java.util.Calendar.YEAR),
-                            cal.get(java.util.Calendar.MONTH) + 1,
-                            cal.get(java.util.Calendar.DAY_OF_MONTH)
-                        )
-                        backupLauncher.launch("Thirukanidham_Profiles_Backup_$dateStamp.json")
-                    },
-                    enabled = savedProfiles.isNotEmpty(),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    border = BorderStroke(1.dp, colors.accentGold.copy(alpha = 0.65f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .testTag("backup_profiles_json_button")
+            if (!isPickerOnly) {
+                // JSON Backup & Restore Controls strictly inside Saved Profiles Sheet header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.FileUpload,
-                        contentDescription = null,
-                        tint = colors.accentGold,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = t(lang, "Backup (.json)", "காப்புப்பிரதி"),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.accentGold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                    },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    border = BorderStroke(1.dp, colors.accentIndigo.copy(alpha = 0.65f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .testTag("restore_profiles_json_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.FileDownload,
-                        contentDescription = null,
-                        tint = colors.accentIndigo,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = t(lang, "Restore (.json)", "மீட்டெடு"),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.accentIndigo,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-
-            // Save Current Chart Form
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = colors.elevated,
-                border = BorderStroke(1.dp, colors.border),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = newName,
-                        onValueChange = { newName = it },
-                        label = { Text(t(lang, "Profile Name", "பெயர்")) },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("profile_name_input")
-                    )
-                    OutlinedTextField(
-                        value = newNotes,
-                        onValueChange = { newNotes = it },
-                        label = { Text(t(lang, "Optional Notes", "குறிப்புகள் (விருப்பம்)")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Button(
+                    OutlinedButton(
                         onClick = {
-                            if (newName.isNotBlank()) {
-                                onSaveProfile(newName, newNotes)
-                                newNotes = ""
-                            }
+                            val cal = java.util.Calendar.getInstance()
+                            val dateStamp = "%04d%02d%02d".format(
+                                Locale.US,
+                                cal.get(java.util.Calendar.YEAR),
+                                cal.get(java.util.Calendar.MONTH) + 1,
+                                cal.get(java.util.Calendar.DAY_OF_MONTH)
+                            )
+                            backupLauncher.launch("Thirukanidham_Profiles_Backup_$dateStamp.json")
                         },
-                        enabled = newName.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accentGold),
+                        enabled = savedProfiles.isNotEmpty(),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        border = BorderStroke(1.dp, colors.accentGold.copy(alpha = 0.65f)),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("save_profile_button")
+                            .weight(1f)
+                            .height(38.dp)
+                            .testTag("backup_profiles_json_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.BookmarkAdd,
+                            imageVector = Icons.Default.FileUpload,
                             contentDescription = null,
-                            tint = colors.onAccentPrimary,
-                            modifier = Modifier.size(18.dp)
+                            tint = colors.accentGold,
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(5.dp))
                         Text(
-                            text = t(lang, "Save Current Chart", "தற்போதைய ஜாதகத்தைச் சேமி"),
+                            text = t(lang, "Backup (.json)", "காப்புப்பிரதி"),
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = colors.onAccentPrimary
+                            color = colors.accentGold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        border = BorderStroke(1.dp, colors.accentIndigo.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .testTag("restore_profiles_json_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FileDownload,
+                            contentDescription = null,
+                            tint = colors.accentIndigo,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = t(lang, "Restore (.json)", "மீட்டெடு"),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.accentIndigo,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
-            }
 
-            HorizontalDivider(color = colors.border)
+                // Save Current Chart Form
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.elevated,
+                    border = BorderStroke(1.dp, colors.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = newName,
+                            onValueChange = { newName = it },
+                            label = { Text(t(lang, "Profile Name", "பெயர்")) },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("profile_name_input")
+                        )
+                        OutlinedTextField(
+                            value = newNotes,
+                            onValueChange = { newNotes = it },
+                            label = { Text(t(lang, "Optional Notes", "குறிப்புகள் (விருப்பம்)")) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Button(
+                            onClick = {
+                                if (newName.isNotBlank()) {
+                                    onSaveProfile(newName, newNotes)
+                                    newNotes = ""
+                                }
+                            },
+                            enabled = newName.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accentGold),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("save_profile_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.BookmarkAdd,
+                                contentDescription = null,
+                                tint = colors.onAccentPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = t(lang, "Save Current Chart", "தற்போதைய ஜாதகத்தைச் சேமி"),
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onAccentPrimary
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = colors.border)
+            }
 
             if (savedProfiles.isEmpty()) {
                 Text(
-                    text = t(lang, "No saved charts yet. Save the current chart above.", "சேமிக்கப்பட்ட ஜாதகங்கள் எதுவும் இல்லை."),
+                    text = if (isPickerOnly) {
+                        t(lang, "No saved charts yet. Save a chart from Birth Chart mode first.", "சேமிக்கப்பட்ட ஜாதகங்கள் எதுவும் இல்லை.")
+                    } else {
+                        t(lang, "No saved charts yet. Save the current chart above.", "சேமிக்கப்பட்ட ஜாதகங்கள் எதுவும் இல்லை.")
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary,
                     modifier = Modifier.padding(vertical = 16.dp)
@@ -531,11 +580,11 @@ fun SavedProfilesBottomSheet(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(260.dp),
+                            .height(if (isPickerOnly) 380.dp else 260.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(filteredProfiles, key = { it.id }) { profile ->
-                            val isActive = activeProfileId == profile.id
+                            val isActive = !isPickerOnly && activeProfileId == profile.id
                             val pinGold = Color(0xFFF59E0B)
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -563,33 +612,47 @@ fun SavedProfilesBottomSheet(
                                             onLoadProfile(profile)
                                             onDismiss()
                                         }
-                                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                                        .padding(
+                                            horizontal = if (isPickerOnly) 12.dp else 8.dp,
+                                            vertical = 10.dp
+                                        ),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    // 1-Tap Star / Pin Favorite Button
-                                    IconButton(
-                                        onClick = { onTogglePinProfile(profile.id) },
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .testTag("pin_profile_${profile.id}")
-                                    ) {
+                                    if (!isPickerOnly) {
+                                        // 1-Tap Star / Pin Favorite Button
+                                        IconButton(
+                                            onClick = { onTogglePinProfile(profile.id) },
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .testTag("pin_profile_${profile.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = if (profile.isPinned) Icons.Default.Star else Icons.Default.StarOutline,
+                                                contentDescription = if (profile.isPinned) {
+                                                    t(lang, "Unpin favorite", "பிடித்ததை நீக்கு")
+                                                } else {
+                                                    t(lang, "Pin favorite to top", "மேலே பின் செய்")
+                                                },
+                                                tint = if (profile.isPinned) pinGold else colors.textSecondary.copy(alpha = 0.65f),
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    } else if (profile.isPinned) {
                                         Icon(
-                                            imageVector = if (profile.isPinned) Icons.Default.Star else Icons.Default.StarOutline,
-                                            contentDescription = if (profile.isPinned) {
-                                                t(lang, "Unpin favorite", "பிடித்ததை நீக்கு")
-                                            } else {
-                                                t(lang, "Pin favorite to top", "மேலே பின் செய்")
-                                            },
-                                            tint = if (profile.isPinned) pinGold else colors.textSecondary.copy(alpha = 0.65f),
-                                            modifier = Modifier.size(20.dp)
+                                            imageVector = Icons.Default.Star,
+                                            contentDescription = t(lang, "Pinned favorite", "பிடித்தவை"),
+                                            tint = pinGold,
+                                            modifier = Modifier
+                                                .padding(end = 8.dp)
+                                                .size(18.dp)
                                         )
                                     }
 
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .padding(horizontal = 4.dp)
+                                            .padding(horizontal = if (isPickerOnly) 0.dp else 4.dp)
                                     ) {
                                         Text(
                                             text = profile.name,
@@ -601,6 +664,7 @@ fun SavedProfilesBottomSheet(
                                         )
                                         Text(
                                             text = "%02d/%02d/%04d %02d:%02d • %s".format(
+                                                Locale.US,
                                                 profile.dateTime.day, profile.dateTime.month, profile.dateTime.year,
                                                 profile.dateTime.hour, profile.dateTime.minute,
                                                 profile.cityName
@@ -620,28 +684,30 @@ fun SavedProfilesBottomSheet(
                                             )
                                         }
                                     }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(
-                                            onClick = { editingProfile = profile },
-                                            modifier = Modifier.size(38.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Edit,
-                                                contentDescription = "Rename or update profile",
-                                                tint = colors.accentIndigo,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = { onDeleteProfile(profile.id) },
-                                            modifier = Modifier.size(38.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Delete,
-                                                contentDescription = "Delete profile",
-                                                tint = Color(0xFFEF4444),
-                                                modifier = Modifier.size(18.dp)
-                                            )
+                                    if (!isPickerOnly) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                onClick = { editingProfile = profile },
+                                                modifier = Modifier.size(38.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Edit,
+                                                    contentDescription = "Rename or update profile",
+                                                    tint = colors.accentIndigo,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { onDeleteProfile(profile.id) },
+                                                modifier = Modifier.size(38.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Delete,
+                                                    contentDescription = "Delete profile",
+                                                    tint = Color(0xFFEF4444),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
