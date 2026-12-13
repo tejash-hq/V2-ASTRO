@@ -60,7 +60,6 @@ import com.example.astro.AstroConstants
 import com.example.data.ComputedStudyChartCard
 import com.example.data.StudyCategory
 import com.example.data.StudyChartRecord
-import com.example.ui.BilingualStrings.caps
 import com.example.ui.BilingualStrings.t
 import com.example.ui.StudyChartsUiState
 import com.example.ui.theme.LocalJyotishColors
@@ -329,7 +328,6 @@ fun StudyChartsFilterHeaderCard(
 ) {
     val colors = LocalJyotishColors.current
     val titleFamily = if (lang == AppLanguage.TA) NotoSansTamilFontFamily else MontserratFontFamily
-    val capsSpacing = if (lang == AppLanguage.EN) 0.9.sp else 0.sp
     var showLagnaMenu by remember { mutableStateOf(false) }
 
     val totalCount = if (state.allCards.isNotEmpty()) state.allCards.size else 36
@@ -358,48 +356,11 @@ fun StudyChartsFilterHeaderCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Header Title + Verified Count Pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                        contentDescription = null,
-                        tint = colors.accentGold,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = caps(lang, "Study Charts", "ஆராய்ச்சி ஜாதகங்கள்"),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = titleFamily,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = capsSpacing
-                        ),
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                RoddenAaPill(
-                    rating = "AA • $totalCount"
-                )
-            }
-
             Text(
                 text = t(
                     lang,
-                    "Verified Rodden AA horoscopes with locked historical LMT/UTC offsets for Parashari study.",
-                    "துல்லியமான வரலாற்று LMT/UTC நேரங்களுடன் சரிபார்க்கப்பட்ட 36 Rodden AA பிரபல ஜாதகங்கள்."
+                    "Verified Rodden AA horoscopes for Astro study",
+                    "ஆராய்ச்சிக்கு சரிபார்க்கப்பட்ட Rodden AA ஜாதகங்கள்"
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary
