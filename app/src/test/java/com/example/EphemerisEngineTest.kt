@@ -13,6 +13,7 @@ import com.example.astro.VargaType
 import com.example.astro.VimshottariDashaEngine
 import com.example.data.LocalDateTimeParts
 import com.example.data.LocationAndTimezoneService
+import com.example.ui.JyotishViewModel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -61,13 +62,25 @@ class EphemerisEngineTest {
     @Test
     fun verifyAyanamsaFormulas() {
         val jdJ2000 = 2451545.0
-        assertEquals(23.857092, EphemerisEngine.ayanamsaDegrees(jdJ2000, AyanamsaType.THIRUKANIDHA), 1e-6)
-        assertEquals(23.729167, EphemerisEngine.ayanamsaDegrees(jdJ2000, AyanamsaType.KP), 1e-6)
-        assertEquals(22.460148, EphemerisEngine.ayanamsaDegrees(jdJ2000, AyanamsaType.BV_RAMAN), 1e-6)
+        assertEquals(23.857092, EphemerisEngine.ayanamsaDegrees(jdJ2000, AyanamsaType.THIRUKANIDHA, deltaPsiDeg = 0.0), 1e-6)
+        assertEquals(23.729167, EphemerisEngine.ayanamsaDegrees(jdJ2000, AyanamsaType.KP, deltaPsiDeg = 0.0), 1e-6)
+        assertEquals(22.460148, EphemerisEngine.ayanamsaDegrees(jdJ2000, AyanamsaType.BV_RAMAN, deltaPsiDeg = 0.0), 1e-6)
 
-        // 25 years later (T = 0.25): Lahiri increases by 25 * 50.290966 / 3600 = 0.34924°
+        // Default True Lahiri Ayanamsa includes nutation in longitude (deltaPsiDeg)
+        val deltaPsiJ2000 = EphemerisEngine.computeNutationDeltaPsiDeg(jdJ2000)
+        assertEquals(
+            23.857092 + deltaPsiJ2000,
+            EphemerisEngine.ayanamsaDegrees(jdJ2000, AyanamsaType.THIRUKANIDHA),
+            1e-9
+        )
+
+        // 25 years later (T = 0.25): Mean Lahiri increases by 25 * 50.290966 / 3600 = 0.34924°
         val jd2025 = jdJ2000 + 36525.0 * 0.25
-        assertEquals(23.857092 + 0.3492428, EphemerisEngine.ayanamsaDegrees(jd2025, AyanamsaType.THIRUKANIDHA), 1e-5)
+        assertEquals(
+            23.857092 + 0.3492428,
+            EphemerisEngine.ayanamsaDegrees(jd2025, AyanamsaType.THIRUKANIDHA, deltaPsiDeg = 0.0),
+            1e-5
+        )
     }
 
     @Test
@@ -187,5 +200,36 @@ class EphemerisEngineTest {
         )
         assertFalse(res.isPartialFallback)
         assertTrue("Expected exact 2024-2025 Jupiter-Taurus & Saturn-Aquarius window", res.matches.isNotEmpty())
+    }
+
+    @Test
+    fun verifyDmsAyanamsaAndSauraDashaDurationFormatting() {
+        // Exact Saura sidereal year constant
+        assertEquals(365.25636, VimshottariDashaEngine.DAYS_PER_YEAR, 1e-9)
+
+        // Exact DMS Ayanamsa formatting
+        assertEquals("23° 51' 26\"", JyotishViewModel.formatAyanamsaDeg(23.857092))
+        assertEquals("24° 00' 00\"", JyotishViewModel.formatAyanamsaDeg(23.99999))
+
+        val msPerYear = VimshottariDashaEngine.MS_PER_YEAR
+        val msPerDay = VimshottariDashaEngine.MS_PER_DAY
+
+        // Exact 19y Saturn Mahadasha -> no 0m or 0d
+        assertEquals("19y" to "19ஆ", JyotishViewModel.formatDashaSpanYmd((19.0 * msPerYear).toLong()))
+
+        // Saturn-Saturn Bhukti (19*19/120 y = 3y 0m 3d) -> omits 0m
+        assertEquals("3y 3d" to "3ஆ 3நா", JyotishViewModel.formatDashaSpanYmd(((19.0 * 19.0 / 120.0) * msPerYear).toLong()))
+
+        // Ketu-Ketu Bhukti (7*7/120 y = 4m 27d) -> omits 0y
+        assertEquals("4m 27d" to "4மா 27நா", JyotishViewModel.formatDashaSpanYmd(((7.0 * 7.0 / 120.0) * msPerYear).toLong()))
+
+        // Moon-Sun Bhukti (10*6/120 y = 6m exact) -> omits 0y and 0d
+        assertEquals("6m" to "6மா", JyotishViewModel.formatDashaSpanYmd((0.5 * msPerYear).toLong()))
+
+        // Days-only Antaram (9 days)
+        assertEquals("9d" to "9நா", JyotishViewModel.formatDashaSpanYmd((9.0 * msPerDay).toLong()))
+
+        // Sub-12h sliver fallback
+        assertEquals("<1d" to "<1நா", JyotishViewModel.formatDashaSpanYmd((4.0 * 3_600_000.0).toLong()))
     }
 }

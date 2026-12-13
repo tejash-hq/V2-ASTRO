@@ -821,7 +821,7 @@ object PanchangamEngine {
         val jdUt = EphemerisEngine.epochMillisToJulianDayUt(epochMs)
         val jdTt = EphemerisEngine.julianDayTtFromUt(jdUt)
         val deltaPsi = EphemerisEngine.computeNutationDeltaPsiDeg(jdTt)
-        val ayan = EphemerisEngine.ayanamsaDegrees(jdTt, ayanamsaType)
+        val ayan = EphemerisEngine.ayanamsaDegrees(jdTt, ayanamsaType, deltaPsi)
         val sunSid = EphemerisEngine.normalize360(
             EphemerisEngine.grahaTropicalLongitudeFast(Graha.SUN, jdTt, NodeType.TRUE, deltaPsi) - ayan
         )
@@ -863,7 +863,8 @@ object PanchangamEngine {
 
     private fun formatLocalTime(epochMs: Long, utcOffsetMinutes: Int): String {
         val sdf = time12Fmt.get()!!
-        return sdf.format(Date(epochMs + utcOffsetMinutes * 60_000L))
+        val roundedMs = Math.floorDiv(epochMs + 30_000L, 60_000L) * 60_000L
+        return sdf.format(Date(roundedMs + utcOffsetMinutes * 60_000L))
     }
 
     private fun formatLocalDate(epochMs: Long, utcOffsetMinutes: Int): String {

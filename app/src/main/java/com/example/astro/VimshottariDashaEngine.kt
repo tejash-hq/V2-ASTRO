@@ -60,7 +60,7 @@ data class VimshottariTree(
  */
 object VimshottariDashaEngine {
 
-    const val DAYS_PER_YEAR = 365.2425
+    const val DAYS_PER_YEAR = 365.25636
     const val MS_PER_DAY = 86_400_000.0
     const val MS_PER_YEAR = DAYS_PER_YEAR * MS_PER_DAY
     private const val TOTAL_YEARS = 120.0

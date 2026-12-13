@@ -140,15 +140,21 @@ object EphemerisEngine {
     fun julianCenturies(jd: Double): Double = (jd - JD_J2000) * INV_36525
 
     /**
-     * Exact Ayanamsa Offsets (degrees) to subtract from Tropical Longitude.
+     * Exact True Ayanamsa Offsets (degrees) to subtract from Apparent Tropical Longitude.
+     * Includes Nutation in Longitude (deltaPsiDeg) to match Swiss Ephemeris / Drik Panchang (SE_SIDM_LAHIRI).
      */
-    fun ayanamsaDegrees(jdTt: Double, type: AyanamsaType): Double {
+    fun ayanamsaDegrees(
+        jdTt: Double,
+        type: AyanamsaType,
+        deltaPsiDeg: Double = computeNutationDeltaPsiDeg(jdTt)
+    ): Double {
         val t = (jdTt - JD_J2000) * INV_36525
-        return when (type) {
+        val mean = when (type) {
             AyanamsaType.THIRUKANIDHA -> 23.857092 + t * AYANAMSA_THIRUKANIDHA_RATE
             AyanamsaType.KP -> 23.729167 + t * AYANAMSA_KP_RATE
             AyanamsaType.BV_RAMAN -> 22.460148 + t * AYANAMSA_BV_RAMAN_RATE
         }
+        return mean + deltaPsiDeg
     }
 
     data class NutationResult(
@@ -533,8 +539,8 @@ object EphemerisEngine {
         Graha.MOON -> moonApparentTropicalLongitudeFast(jdTt, deltaPsiDeg)
         Graha.MERCURY, Graha.VENUS, Graha.MARS, Graha.JUPITER, Graha.SATURN ->
             planetApparentTropicalLongitudeFast(graha, jdTt, deltaPsiDeg)
-        Graha.RAHU -> rahuTropicalLongitude(jdTt, nodeType)
-        Graha.KETU -> normalize360(rahuTropicalLongitude(jdTt, nodeType) + 180.0)
+        Graha.RAHU -> normalize360(rahuTropicalLongitude(jdTt, nodeType) + deltaPsiDeg)
+        Graha.KETU -> normalize360(rahuTropicalLongitude(jdTt, nodeType) + deltaPsiDeg + 180.0)
         Graha.LAGNA -> 0.0
     }
 
@@ -547,15 +553,9 @@ object EphemerisEngine {
         nodeType: NodeType,
         nutation: NutationResult? = null
     ): Double {
-        return when (graha) {
-            Graha.RAHU -> rahuTropicalLongitude(jdTt, nodeType)
-            Graha.KETU -> normalize360(rahuTropicalLongitude(jdTt, nodeType) + 180.0)
-            Graha.LAGNA -> 0.0
-            else -> {
-                val deltaPsi = nutation?.deltaPsiDeg ?: computeNutationDeltaPsiDeg(jdTt)
-                grahaTropicalLongitudeFast(graha, jdTt, nodeType, deltaPsi)
-            }
-        }
+        if (graha == Graha.LAGNA) return 0.0
+        val deltaPsi = nutation?.deltaPsiDeg ?: computeNutationDeltaPsiDeg(jdTt)
+        return grahaTropicalLongitudeFast(graha, jdTt, nodeType, deltaPsi)
     }
 
     /**
@@ -567,14 +567,32 @@ object EphemerisEngine {
         ayanamsaType: AyanamsaType,
         nodeType: NodeType
     ): Double {
-        val trop = when (graha) {
-            Graha.RAHU -> rahuTropicalLongitude(jdTt, nodeType)
-            Graha.KETU -> normalize360(rahuTropicalLongitude(jdTt, nodeType) + 180.0)
-            Graha.LAGNA -> 0.0
-            else -> grahaTropicalLongitudeFast(graha, jdTt, nodeType, computeNutationDeltaPsiDeg(jdTt))
-        }
-        val ayanamsa = ayanamsaDegrees(jdTt, ayanamsaType)
+        val deltaPsi = computeNutationDeltaPsiDeg(jdTt)
+        val trop = if (graha == Graha.LAGNA) 0.0 else grahaTropicalLongitudeFast(graha, jdTt, nodeType, deltaPsi)
+        val ayanamsa = ayanamsaDegrees(jdTt, ayanamsaType, deltaPsi)
         return normalize360(trop - ayanamsa)
+    }
+
+    private fun ascendantTropicalFromNutation(
+        jdUt: Double,
+        latDeg: Double,
+        lonDeg: Double,
+        deltaPsiDeg: Double,
+        trueObliquityDeg: Double
+    ): Double {
+        val dUt = jdUt - JD_J2000
+        val tUt = dUt * INV_36525
+        val gmstDeg = normalize360(
+            280.46061837 + 360.98564736629 * dUt + tUt * tUt * (0.000387933 + tUt * (-1.0 / 38710000.0))
+        )
+        val epsRad = trueObliquityDeg * DEG_TO_RAD
+        val gastDeg = normalize360(gmstDeg + deltaPsiDeg * cos(epsRad))
+        val ramcRad = normalize360(gastDeg + lonDeg) * DEG_TO_RAD
+        val clampedLat = latDeg.coerceIn(-89.9, 89.9) * DEG_TO_RAD
+
+        val y = cos(ramcRad)
+        val x = -(sin(ramcRad) * cos(epsRad) + tan(clampedLat) * sin(epsRad))
+        return normalize360(atan2(y, x) * RAD_TO_DEG)
     }
 
     /**
@@ -600,20 +618,7 @@ object EphemerisEngine {
             deltaPsiDeg = buf[6]
             trueObliquityDeg = buf[8]
         }
-
-        val dUt = jdUt - JD_J2000
-        val tUt = dUt * INV_36525
-        val gmstDeg = normalize360(
-            280.46061837 + 360.98564736629 * dUt + tUt * tUt * (0.000387933 + tUt * (-1.0 / 38710000.0))
-        )
-        val epsRad = trueObliquityDeg * DEG_TO_RAD
-        val gastDeg = normalize360(gmstDeg + deltaPsiDeg * cos(epsRad))
-        val ramcRad = normalize360(gastDeg + lonDeg) * DEG_TO_RAD
-        val clampedLat = latDeg.coerceIn(-89.9, 89.9) * DEG_TO_RAD
-
-        val y = cos(ramcRad)
-        val x = -(sin(ramcRad) * cos(epsRad) + tan(clampedLat) * sin(epsRad))
-        return normalize360(atan2(y, x) * RAD_TO_DEG)
+        return ascendantTropicalFromNutation(jdUt, latDeg, lonDeg, deltaPsiDeg, trueObliquityDeg)
     }
 
     fun ascendantSiderealLongitude(
@@ -624,8 +629,19 @@ object EphemerisEngine {
         ayanamsaType: AyanamsaType,
         nutation: NutationResult? = null
     ): Double {
-        val trop = ascendantTropicalLongitude(jdUt, jdTt, latDeg, lonDeg, nutation)
-        val ayan = ayanamsaDegrees(jdTt, ayanamsaType)
+        val deltaPsiDeg: Double
+        val trueObliquityDeg: Double
+        if (nutation != null) {
+            deltaPsiDeg = nutation.deltaPsiDeg
+            trueObliquityDeg = nutation.trueObliquityDeg
+        } else {
+            val buf = scratchBuffer.get()!!
+            computeNutationInto(jdTt, buf, 6)
+            deltaPsiDeg = buf[6]
+            trueObliquityDeg = buf[8]
+        }
+        val trop = ascendantTropicalFromNutation(jdUt, latDeg, lonDeg, deltaPsiDeg, trueObliquityDeg)
+        val ayan = ayanamsaDegrees(jdTt, ayanamsaType, deltaPsiDeg)
         return normalize360(trop - ayan)
     }
 
@@ -695,10 +711,10 @@ object EphemerisEngine {
         val jdUt = epochMillisToJulianDayUt(epochMillis)
         val jdTt = julianDayTtFromUt(jdUt)
         val nut = computeNutation(jdTt)
-        val ayanamsa = ayanamsaDegrees(jdTt, ayanamsaType)
+        val ayanamsa = ayanamsaDegrees(jdTt, ayanamsaType, nut.deltaPsiDeg)
 
         val ascTrop = ascendantTropicalLongitude(jdUt, jdTt, latDeg, lonDeg, nut)
-        val rahuTrop = rahuTropicalLongitude(jdTt, nodeType)
+        val rahuTrop = normalize360(rahuTropicalLongitude(jdTt, nodeType) + nut.deltaPsiDeg)
         val ketuTrop = normalize360(rahuTrop + 180.0)
         val rahuRetro = isRetrograde(Graha.RAHU, jdTt, nodeType, rahuTrop)
 

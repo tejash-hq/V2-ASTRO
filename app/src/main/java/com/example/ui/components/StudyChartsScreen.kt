@@ -79,16 +79,18 @@ fun ActiveStudyChartBanner(
     record: StudyChartRecord,
     lang: AppLanguage,
     onReturnToStudyList: () -> Unit,
+    onClearStudyChart: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalJyotishColors.current
     val titleFamily = if (lang == AppLanguage.TA) NotoSansTamilFontFamily else MontserratFontFamily
     val capsSpacing = if (lang == AppLanguage.EN) 0.75.sp else 0.sp
     val displayTitle = if (lang == AppLanguage.TA) {
-        "ஆராய்ச்சி: ${record.nameTa}"
+        "ஆராய்ச்சி ஜாதகம்: ${record.nameTa}"
     } else {
         "STUDY CHART: ${record.nameEn.uppercase(Locale.ROOT)}"
     }
+    val utcBadgeLabel = "UTC${record.offsetLabel}"
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -101,10 +103,10 @@ fun ActiveStudyChartBanner(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
-            val isUltraCompact = maxWidth < 340.dp
-            if (isUltraCompact) {
+            val isCompactWidth = maxWidth < 460.dp
+            if (isCompactWidth) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -112,16 +114,22 @@ fun ActiveStudyChartBanner(
                     StudyBannerIdentityRow(
                         displayTitle = displayTitle,
                         roddenRating = record.roddenRating,
+                        utcBadgeLabel = utcBadgeLabel,
                         titleFamily = titleFamily,
                         capsSpacing = capsSpacing
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         ReturnToStudyListPill(
                             lang = lang,
                             onClick = onReturnToStudyList
+                        )
+                        ClearStudyChartPill(
+                            lang = lang,
+                            onClick = onClearStudyChart
                         )
                     }
                 }
@@ -134,16 +142,26 @@ fun ActiveStudyChartBanner(
                     StudyBannerIdentityRow(
                         displayTitle = displayTitle,
                         roddenRating = record.roddenRating,
+                        utcBadgeLabel = utcBadgeLabel,
                         titleFamily = titleFamily,
                         capsSpacing = capsSpacing,
                         modifier = Modifier
                             .weight(1f)
-                            .padding(end = 8.dp)
+                            .padding(end = 10.dp)
                     )
-                    ReturnToStudyListPill(
-                        lang = lang,
-                        onClick = onReturnToStudyList
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ReturnToStudyListPill(
+                            lang = lang,
+                            onClick = onReturnToStudyList
+                        )
+                        ClearStudyChartPill(
+                            lang = lang,
+                            onClick = onClearStudyChart
+                        )
+                    }
                 }
             }
         }
@@ -154,6 +172,7 @@ fun ActiveStudyChartBanner(
 private fun StudyBannerIdentityRow(
     displayTitle: String,
     roddenRating: String,
+    utcBadgeLabel: String,
     titleFamily: androidx.compose.ui.text.font.FontFamily,
     capsSpacing: androidx.compose.ui.unit.TextUnit,
     modifier: Modifier = Modifier
@@ -161,7 +180,7 @@ private fun StudyBannerIdentityRow(
     val colors = LocalJyotishColors.current
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -190,6 +209,24 @@ private fun StudyBannerIdentityRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             RoddenAaPill(rating = roddenRating)
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = colors.card.copy(alpha = if (colors.isDark) 0.65f else 0.85f),
+                border = BorderStroke(1.dp, colors.border)
+            ) {
+                Text(
+                    text = utcBadgeLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+            }
         }
     }
 }
@@ -228,6 +265,49 @@ private fun ReturnToStudyListPill(
                     letterSpacing = if (lang == AppLanguage.EN) 0.6.sp else 0.sp
                 ),
                 color = colors.onAccentPrimary,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun ClearStudyChartPill(
+    lang: AppLanguage,
+    onClick: () -> Unit
+) {
+    val colors = LocalJyotishColors.current
+    val titleFamily = if (lang == AppLanguage.TA) NotoSansTamilFontFamily else MontserratFontFamily
+    val clearAccent = MaterialTheme.colorScheme.error
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = clearAccent.copy(alpha = if (colors.isDark) 0.16f else 0.10f),
+        border = BorderStroke(1.dp, clearAccent.copy(alpha = 0.65f)),
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick)
+            .testTag("clear_study_chart_button")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = t(lang, "Clear study chart", "ஆராய்ச்சி ஜாதகத்தை நீக்கு"),
+                tint = clearAccent,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = t(lang, "CLEAR", "நீக்கு"),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = titleFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = if (lang == AppLanguage.EN) 0.6.sp else 0.sp
+                ),
+                color = clearAccent,
                 maxLines = 1,
                 softWrap = false
             )

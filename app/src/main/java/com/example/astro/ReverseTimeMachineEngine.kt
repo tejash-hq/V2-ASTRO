@@ -143,8 +143,8 @@ object ReverseTimeMachineEngine {
     ): Boolean {
         val jdUt = EphemerisEngine.epochMillisToJulianDayUt(epochMs)
         val jdTt = EphemerisEngine.julianDayTtFromUt(jdUt)
-        val ayanamsa = EphemerisEngine.ayanamsaDegrees(jdTt, ayanamsaType)
-        val deltaPsi = if (constraints.needsNutation) EphemerisEngine.computeNutationDeltaPsiDeg(jdTt) else 0.0
+        val deltaPsi = EphemerisEngine.computeNutationDeltaPsiDeg(jdTt)
+        val ayanamsa = EphemerisEngine.ayanamsaDegrees(jdTt, ayanamsaType, deltaPsi)
         val grahas = constraints.grahas
         val targets = constraints.targetRasis
         for (i in grahas.indices) {
@@ -176,8 +176,8 @@ object ReverseTimeMachineEngine {
     ): Int {
         val jdUt = EphemerisEngine.epochMillisToJulianDayUt(epochMs)
         val jdTt = EphemerisEngine.julianDayTtFromUt(jdUt)
-        val ayanamsa = EphemerisEngine.ayanamsaDegrees(jdTt, ayanamsaType)
-        val deltaPsi = if (constraints.needsNutation) EphemerisEngine.computeNutationDeltaPsiDeg(jdTt) else 0.0
+        val deltaPsi = EphemerisEngine.computeNutationDeltaPsiDeg(jdTt)
+        val ayanamsa = EphemerisEngine.ayanamsaDegrees(jdTt, ayanamsaType, deltaPsi)
         val grahas = constraints.grahas
         val targets = constraints.targetRasis
         var matched = 0
@@ -627,7 +627,7 @@ object ReverseTimeMachineEngine {
         val constraintSet = buildConstraintSet(nonLagnaConstraints)
 
         // Adaptive coarse step: 1 day for <= 60y, 2 days for wider ranges
-        val spanYears = ((rangeEnd - rangeStart) / (365.25 * 86_400_000.0)).coerceAtLeast(1.0)
+        val spanYears = ((rangeEnd - rangeStart) / (VimshottariDashaEngine.DAYS_PER_YEAR * 86_400_000.0)).coerceAtLeast(1.0)
         val stepMs = if (spanYears > 60.0) TWO_DAYS_MS else 86_400_000L
         val totalSteps = (((rangeEnd - rangeStart) / stepMs) + 1L).coerceAtLeast(1L)
         val coreChunks = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)

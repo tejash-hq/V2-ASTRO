@@ -88,7 +88,7 @@ object GocharaEngine {
             val jdUt = EphemerisEngine.epochMillisToJulianDayUt(targetEpochMillis)
             val jdTt = EphemerisEngine.julianDayTtFromUt(jdUt)
             val nut = EphemerisEngine.computeNutation(jdTt)
-            val ayanamsa = EphemerisEngine.ayanamsaDegrees(jdTt, ayanamsaType)
+            val ayanamsa = EphemerisEngine.ayanamsaDegrees(jdTt, ayanamsaType, nut.deltaPsiDeg)
 
             val overlayMap = LinkedHashMap<Graha, PlanetaryPosition>(5)
             for (g in Graha.OVERLAY_TRANSITS) {

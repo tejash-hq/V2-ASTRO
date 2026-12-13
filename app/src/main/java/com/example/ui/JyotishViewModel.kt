@@ -161,8 +161,13 @@ data class FlatDashaRow(
     val isLookupMatch: Boolean,
     val isFocusHighlight: Boolean,
     val targetLookupDateLabel: String?,
-    val dateRangeText: String
-)
+    val dateRangeText: String,
+    val durationLabelEn: String? = null,
+    val durationLabelTa: String? = null
+) {
+    fun durationLabel(lang: AppLanguage): String? =
+        if (lang == AppLanguage.TA) durationLabelTa else durationLabelEn
+}
 
 @Immutable
 data class DashaUiState(
@@ -524,6 +529,10 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
     fun toggleLanguage() {
         val next = if (_appearanceState.value.language == AppLanguage.EN) AppLanguage.TA else AppLanguage.EN
         _appearanceState.update { it.copy(language = next) }
+        val activeStudy = _chartState.value.activeStudyChart
+        if (activeStudy != null) {
+            _chartState.update { it.copy(activeProfileName = activeStudy.name(next)) }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             repository.saveLanguage(next)
         }
@@ -548,17 +557,44 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         applyDateTimeChange(nextDt)
     }
 
+    fun clearActiveStudyChart() = setNowInActiveTimezone()
+
     fun setNowInActiveTimezone() {
-        val tz = _chartState.value.ianaTimezone
-        val nowParts = LocationAndTimezoneService.nowInTimezone(tz)
+        citySearchJob?.cancel()
+        val chennai = LocationAndTimezoneService.CHENNAI_DEFAULT
+        val nowChennai = LocationAndTimezoneService.nowInTimezone(chennai.ianaTimezone)
+        val resolvedTz = LocationAndTimezoneService.computeHistoricalOffset(chennai.ianaTimezone, nowChennai)
+        _drishtiState.value = null
+        _dashaSpotlightState.value = DashaSpotlightUiState()
         _chartState.update {
             it.copy(
+                dateTime = nowChennai,
+                dateDisplayText = formatDateDisplay(nowChennai),
+                timeDisplayText = formatTimeDisplay(nowChennai),
+                ageBadgeEn = AgeFormatter.formatAgeBadge(nowChennai, AppLanguage.EN),
+                ageBadgeTa = AgeFormatter.formatAgeBadge(nowChennai, AppLanguage.TA),
+                courtyardDateTimeText = formatCourtyardDateTime(nowChennai),
+                courtyardCoordsText = formatCoordsDisplay(chennai.latitude, chennai.longitude),
+                cityName = chennai.name,
+                latitude = chennai.latitude,
+                longitude = chennai.longitude,
+                latitudeText = "%.4f".format(Locale.US, chennai.latitude),
+                longitudeText = "%.4f".format(Locale.US, chennai.longitude),
+                ianaTimezone = chennai.ianaTimezone,
+                utcOffsetMinutes = resolvedTz.offsetMinutes,
+                utcOffsetDisplayText = LocationAndTimezoneService.formatUtcOffset(resolvedTz.offsetMinutes),
+                zoneAbbreviation = resolvedTz.zoneAbbreviation,
+                isTimezoneManualOverride = false,
+                citySearchQuery = "",
+                citySearchResults = LocationAndTimezoneService.ALL_PRESETS.toImmutableList(),
+                isSearchingCities = false,
                 activeProfileId = null,
                 activeProfileName = null,
                 activeStudyChart = null
             )
         }
-        applyDateTimeChange(nowParts)
+        resetDashaExpansionState(clearInputField = true)
+        recomputeBirthChartAndDashaAsync(resetVargaAndDrishti = true, resetTransitsToToday = true)
     }
 
     private fun applyDateTimeChange(nextDt: LocalDateTimeParts) {
@@ -1972,6 +2008,7 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
     fun loadStudyChartIntoMode1(record: StudyChartRecord) {
         val dt = record.toLocalDateTimeParts()
         val lockedOffset = record.exactUtcOffsetMinutes
+        val lang = _appearanceState.value.language
         _drishtiState.value = null
         _dashaSpotlightState.value = DashaSpotlightUiState()
         _appModeState.value = AppMode.BIRTH_CHART
@@ -1995,12 +2032,12 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                 zoneAbbreviation = record.offsetLabel,
                 isTimezoneManualOverride = true,
                 activeProfileId = null,
-                activeProfileName = null,
+                activeProfileName = record.name(lang),
                 activeStudyChart = record
             )
         }
         resetDashaExpansionState(clearInputField = true)
-        recomputeBirthChartAndDashaAsync(resetVargaAndDrishti = true)
+        recomputeBirthChartAndDashaAsync(resetVargaAndDrishti = true, resetTransitsToToday = true)
     }
 
     private fun recomputeStudyChartsAsync() {
@@ -2143,7 +2180,10 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
 
     // ---- Off-Main-Thread Chart + Varga + Flattened Dasha Recompute ----
 
-    private fun recomputeBirthChartAndDashaAsync(resetVargaAndDrishti: Boolean) {
+    private fun recomputeBirthChartAndDashaAsync(
+        resetVargaAndDrishti: Boolean,
+        resetTransitsToToday: Boolean = false
+    ) {
         chartComputeJob?.cancel()
         val s = _chartState.value
         val dState = _dashaState.value
@@ -2208,12 +2248,19 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
 
             syncDashaSpotlightAsync()
 
-            val tState = _transitsState.value
-            val transitTarget = tState.gocharaSnapshot?.targetEpochMillis ?: System.currentTimeMillis()
-            refreshTransits(
-                targetEpochMillis = transitTarget,
-                syncedDateLabel = tState.transitTargetDateLabel
-            )
+            if (resetTransitsToToday) {
+                refreshTransits(
+                    targetEpochMillis = System.currentTimeMillis(),
+                    syncedDateLabel = null
+                )
+            } else {
+                val tState = _transitsState.value
+                val transitTarget = tState.gocharaSnapshot?.targetEpochMillis ?: System.currentTimeMillis()
+                refreshTransits(
+                    targetEpochMillis = transitTarget,
+                    syncedDateLabel = tState.transitTargetDateLabel
+                )
+            }
         }
     }
 
@@ -2293,8 +2340,64 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
         private fun formatCoordsDisplay(lat: Double, lon: Double): String =
             "%.2f°, %.2f°".format(Locale.US, lat, lon)
 
-        private fun formatAyanamsaDeg(deg: Double): String =
-            "%.2f°".format(Locale.US, deg)
+        internal fun formatAyanamsaDeg(deg: Double): String {
+            val totalSec = kotlin.math.round(deg * 3600.0).toLong()
+            val sign = if (totalSec < 0L) "-" else ""
+            val absSec = kotlin.math.abs(totalSec)
+            val d = absSec / 3600L
+            val m = (absSec % 3600L) / 60L
+            val s = absSec % 60L
+            return "%s%02d° %02d' %02d\"".format(Locale.US, sign, d, m, s)
+        }
+
+        /**
+         * Formats a Dasha node span into compact bilingual Y/M/D labels using the exact
+         * Saura sidereal year (365.25636 days) with strict zero-unit suppression.
+         */
+        internal fun formatDashaSpanYmd(durationMillis: Long): Pair<String, String> {
+            val totalDays = (durationMillis.toDouble() / VimshottariDashaEngine.MS_PER_DAY).coerceAtLeast(0.0)
+            val daysPerYear = VimshottariDashaEngine.DAYS_PER_YEAR
+            val avgMonthDays = daysPerYear / 12.0
+
+            var years = floor(totalDays / daysPerYear).toInt()
+            val remAfterYears = totalDays - years * daysPerYear
+            var months = floor(remAfterYears / avgMonthDays).toInt()
+            val remAfterMonths = remAfterYears - months * avgMonthDays
+            var days = kotlin.math.round(remAfterMonths).toInt()
+
+            if (days >= 30 || remAfterMonths >= avgMonthDays - 0.5) {
+                days = 0
+                months += 1
+            }
+            if (months >= 12) {
+                months = 0
+                years += 1
+            }
+
+            if (years == 0 && months == 0 && days == 0) {
+                return "<1d" to "<1நா"
+            }
+
+            val enSb = StringBuilder(16)
+            val taSb = StringBuilder(16)
+            if (years > 0) {
+                enSb.append(years).append('y')
+                taSb.append(years).append('ஆ')
+            }
+            if (months > 0) {
+                if (enSb.isNotEmpty()) enSb.append(' ')
+                if (taSb.isNotEmpty()) taSb.append(' ')
+                enSb.append(months).append('m')
+                taSb.append(months).append("மா")
+            }
+            if (days > 0) {
+                if (enSb.isNotEmpty()) enSb.append(' ')
+                if (taSb.isNotEmpty()) taSb.append(' ')
+                enSb.append(days).append('d')
+                taSb.append(days).append("நா")
+            }
+            return enSb.toString() to taSb.toString()
+        }
 
         private fun formatPositionRowsAndParivartana(
             chart: ChartCalculation
@@ -2386,6 +2489,12 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                     formatTimestampShort(node.endMillis, utcOffsetMinutes)
                 }
 
+                val durationLabels = if (node.level <= 3) {
+                    formatDashaSpanYmd(node.endMillis - node.startMillis)
+                } else {
+                    null
+                }
+
                 out.add(
                     FlatDashaRow(
                         id = node.id,
@@ -2400,7 +2509,9 @@ class JyotishViewModel(application: Application) : AndroidViewModel(application)
                         isLookupMatch = isLookupMatch,
                         isFocusHighlight = highlightedId == node.id,
                         targetLookupDateLabel = if (isLookupMatch) targetLookupDateLabel else null,
-                        dateRangeText = "$startStr – $endStr"
+                        dateRangeText = "$startStr – $endStr",
+                        durationLabelEn = durationLabels?.first,
+                        durationLabelTa = durationLabels?.second
                     )
                 )
 

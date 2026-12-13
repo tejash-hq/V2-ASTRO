@@ -51,6 +51,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -58,6 +60,7 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.astro.AppLanguage
@@ -179,9 +182,9 @@ fun VimshottariDashaHeaderCard(
             // Precomputed Current Active Mahadasha -> Bhukti -> Antaram line
             state.currentActivePath?.let { path ->
                 val activeChainText = if (lang == AppLanguage.TA) {
-                    "[ நடப்பு ${path.maha.lord.taName} → ${path.bhukti.lord.taName} → ${path.antaram.lord.taName} ]"
+                    "[ ${path.maha.lord.taName} → ${path.bhukti.lord.taName} → ${path.antaram.lord.taName} ]"
                 } else {
-                    "[ CURRENT ${path.maha.lord.enName.uppercase(Locale.US)} → ${path.bhukti.lord.enName.uppercase(Locale.US)} → ${path.antaram.lord.enName.uppercase(Locale.US)} ]"
+                    "[ ${path.maha.lord.enName.uppercase(Locale.US)} → ${path.bhukti.lord.enName.uppercase(Locale.US)} → ${path.antaram.lord.enName.uppercase(Locale.US)} ]"
                 }
                 Text(
                     text = activeChainText,
@@ -615,9 +618,36 @@ fun DashaFlatRowItem(
                 }
             }
 
-            // Line 2: Full Start Date – End Date range directly below Line 1 (and above active progress bar)
+            // Line 2: Full Start Date – End Date range + compact Y/M/D duration (Levels 1..3 only)
+            val durLabel = row.durationLabel(lang)
+            val dateLineText = remember(row.dateRangeText, durLabel, row.isLookupMatch, row.isActiveNow, colors) {
+                buildAnnotatedString {
+                    append(row.dateRangeText)
+                    if (durLabel != null) {
+                        withStyle(
+                            SpanStyle(
+                                color = colors.textSecondary.copy(alpha = 0.7f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        ) {
+                            append("  •  ")
+                        }
+                        withStyle(
+                            SpanStyle(
+                                color = if (row.isLookupMatch || row.isActiveNow) colors.accentGold else colors.accentIndigo,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            )
+                        ) {
+                            append(durLabel)
+                        }
+                    }
+                }
+            }
             Text(
-                text = row.dateRangeText,
+                text = dateLineText,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 11.5.sp,
                     fontFeatureSettings = "tnum"
@@ -625,6 +655,7 @@ fun DashaFlatRowItem(
                 fontWeight = if (row.isLookupMatch) FontWeight.Bold else FontWeight.Medium,
                 color = colors.textPrimary,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 softWrap = false
             )
 

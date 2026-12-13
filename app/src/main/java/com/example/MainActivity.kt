@@ -750,7 +750,8 @@ private fun BirthInputsSection(
             ActiveStudyChartBanner(
                 record = studyRecord,
                 lang = lang,
-                onReturnToStudyList = { viewModel.setAppMode(AppMode.STUDY_CHARTS) }
+                onReturnToStudyList = { viewModel.setAppMode(AppMode.STUDY_CHARTS) },
+                onClearStudyChart = viewModel::clearActiveStudyChart
             )
         }
         BirthInputsCard(
